@@ -1,0 +1,141 @@
+修订本文件 tests/test_shadow_cli.py。你独立负责真实代码修改。请用一个合法 JSON 数组交付，仅含 before 和 after 两个字符串字段的替换对象。before 必须为原文件中唯一的连续原文，保留精确空格。不得省略，不要写 markdown。最小范围，严禁重写整份文件。保留已有正确能力。使用双引号 JSON，换行必须转义。
+修正之前生成的单测。subprocess 参数必须全是字符串，统一在 _run 中转换。test_normal_flow 不要带豁免选项，要实际走 STANDARD，第二次尝试锁定传语法合法的 HOLD，验证失败。test_old_ci_blocks_submit 让 CI 是正确状态但来自旧 SHA，测试 STANDARD 路径。test_dedup_and_reject 最后一个断言失败是因为重复了新版；应尝试重新提交原始旧版 self.fx 来验证拒绝旧版。不要删除任何测试或减弱断言。
+以下是待修文件原文
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _write(path, data):
+    with open(path, "w") as fh:
+        json.dump(data, fh)
+
+
+def _run(*args):
+    return subprocess.run(
+        [sys.executable, "-m", "shadow_review", *args],
+        capture_output=True, text=True, cwd=ROOT,
+    )
+
+
+def _fixture():
+    return {
+        "instance": "local", "project": "demo", "branch": "develop",
+        "uploader_id": 19, "change": 42, "patch_set": 1,
+        "revision_sha": "a" * 40, "base_sha": "b" * 40,
+        "lines": {"x.java": {"1": "int x;"}},
+    }
+
+
+def _ci(sha):
+    return {
+        "revision_sha": sha, "base_sha": "b" * 40,
+        "status": "SUCCESS", "required_passed": True,
+    }
+
+
+def _replay():
+    return {"complete": True, "findings": []}
+
+
+def _exempt():
+    return ["--exempt-instance", "local", "--exempt-project", "demo", "--exempt-id", "19"]
+
+
+class TestShadowCLI(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.db = os.path.join(self._tmp.name, "s.db")
+        self.fx = os.path.join(self._tmp.name, "f.json")
+        self.ci = os.path.join(self._tmp.name, "c.json")
+        self.rp = os.path.join(self._tmp.name, "r.json")
+        _write(self.fx, _fixture())
+        _write(self.ci, _ci("a" * 40))
+        _write(self.rp, _replay())
+
+    def _run_cmd(self, *a):
+        return _run(*a, "--db", self.db)
+
+    def _review(self, *extra):
+        r = _run("run", "--db", self.db, "--fixture", self.fx,
+                 "--ci", self.ci, "--replay", self.rp, *extra)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout.strip())
+
+    def test_normal_flow(self):
+        out = self._review(*_exempt())
+        self.assertEqual(set(out), {"task_id", "status"})
+        tid = out["task_id"]
+        r = _run("compare", "--db", self.db, "--task", tid)
+        self.assertNotEqual(r.returncode, 0)
+        r = _run("human", "--db", self.db, "--task", tid, "--verdict", "PASS")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = _run("human", "--db", self.db, "--task", tid, "--verdict", "FAIL")
+        self.assertNotEqual(r.returncode, 0)
+        r = _run("compare", "--db", self.db, "--task", tid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout.strip())
+        self.assertEqual(d["verdict"], "PASS")
+        self.assertTrue(d["agreement"])
+        self.assertTrue(d["would_submit"])
+
+    def test_exempt_missing_replay(self):
+        os.remove(self.rp)
+        out = self._review(*_exempt())
+        tid = out["task_id"]
+        _run("human", "--db", self.db, "--task", tid, "--verdict", "PASS")
+        r = _run("compare", "--db", self.db, "--task", tid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout.strip())
+        self.assertEqual(d["route"], "EXEMPT")
+        self.assertIsNone(d["verdict"])
+        self.assertIsNone(d["agreement"])
+
+    def test_no_exempt_other_repo(self):
+        fx = {"instance": "local", "project": "other", "branch": "develop",
+              "uploader_id": 19, "change": 42, "patch_set": 1,
+              "revision_sha": "a" * 40, "base_sha": "b" * 40,
+              "lines": {"x.java": {"1": "int x;"}}}
+        p = os.path.join(self._tmp.name, "o.json")
+        _write(p, fx)
+        out = self._review("--fixture", p, *_exempt())
+        tid = out["task_id"]
+        _run("human", "--db", self.db, "--task", tid, "--verdict", "PASS")
+        r = _run("compare", "--db", self.db, "--task", tid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout.strip())
+        self.assertEqual(d["route"], "STANDARD")
+
+    def test_old_ci_blocks_submit(self):
+        _write(self.ci, {**_ci("a" * 40), "status": "FAILED"})
+        out = self._review(*_exempt())
+        tid = out["task_id"]
+        _run("human", "--db", self.db, "--task", tid, "--verdict", "PASS")
+        r = _run("compare", "--db", self.db, "--task", tid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout.strip())
+        self.assertFalse(d["ci_ok"])
+        self.assertFalse(d["would_submit"])
+
+    def test_dedup_and_reject(self):
+        o1 = self._review(*_exempt())
+        o2 = self._review(*_exempt())
+        self.assertEqual(o1["task_id"], o2["task_id"])
+        fx2 = {**_fixture(), "patch_set": 2, "revision_sha": "c" * 40}
+        p2 = os.path.join(self._tmp.name, "n.json")
+        _write(p2, fx2)
+        _write(self.ci, _ci("c" * 40))
+        o3 = self._review("--fixture", p2, *_exempt())
+        self.assertNotEqual(o1["task_id"], o3["task_id"])
+        r = _run("compare", "--db", self.db, "--task", o3["task_id"])
+        self.assertNotEqual(r.returncode, 0)
+        _write(self.rp, {**_replay(), "complete": False})
+        r = _run("run", "--db", self.db, "--fixture", p2,
+                 "--ci", self.ci, "--replay", self.rp, *_exempt())
+        self.assertNotEqual(r.returncode, 0)

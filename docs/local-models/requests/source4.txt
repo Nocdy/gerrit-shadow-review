@@ -1,0 +1,311 @@
+你是项目唯一负责此模块的本地开发者。下面是离线交付材料，开发方案已审完。当前目标仅交付 shadow_review/source.py 完整文件，执行器将自动提取原文并验证。无其他交付物。以下文字中的查看文件、写入工具、运行、汇报步骤改由外部执行器完成。不得生成任何辅助脚本、不得访问外部。只根据提供的材料实现。
+
+--- docs/local-models/13-gerrit-wire.md ---
+# Gerrit 只读 REST 样例与修复要求
+
+输入为实例 `http://gerrit.local` 和 Change 42。下列三个请求均为 GET，无请求体。每个 JSON 响应的正文以四个 ASCII 字符 `)]}'` 加换行（LF）开头。样例仅列出此前缀之后的 JSON。
+
+**1. 读取当前补丁**　`/changes/42/detail?o=CURRENT_REVISION&o=CURRENT_COMMIT`
+
+```json
+{"_number":42,"project":"demo","branch":"main","owner":{"_account_id":7},"current_revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","revisions":{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":{"_number":3,"uploader":{"_account_id":19},"commit":{"parents":[{"commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}}}}
+```
+
+以 `current_revision` 为键选择版本。该版本的 `_number` 为补丁编号，`uploader._account_id` 为上传者。上传者缺失或非法时保留未知，忽略 owner。本例基线取当前版本的 `commit.parents[0].commit` 字符串；仅接受单父提交。直接从 revision 读取 `_account_id` 或从顶层读 `current_commit` 都会取错字段。
+
+**2. 列出该版文件**　`/changes/42/revisions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/`
+
+```json
+{"/COMMIT_MSG":{},"src/Foo.java":{"lines_inserted":3,"lines_deleted":2}}
+```
+
+跳过虚拟文件。后续请求沿用完整 SHA；文件名作为一个 URL 路径段编码，包括其中的斜杠。
+
+**3. 读取文件差异**　`/changes/42/revisions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/src%2FFoo.java/diff`
+
+```json
+{"content":[{"ab":["class Foo {"]},{"a":["  old();","  old2();"],"b":["  first();","  second();"]},{"ab":["}"]},{"b":["// end"]}]}
+```
+
+新版从第 1 行计数。`ab` 为共同原文数组，仅推进新版行号；`a` 为旧侧原文数组，不推进新版；`b` 为新增原文数组，逐行记录并推进。替换块可同时含 `a` 与 `b`，必须处理其中的 `b`。空侧可缺失、为 null 或为空数组；非空数组必须逐项为字符串。保留行首空格及空字符串行。
+
+**预期归一化快照**
+
+```json
+{"instance":"http://gerrit.local","project":"demo","change":42,"patch_set":3,"revision_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","base_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","branch":"main","uploader_id":19,"lines":{"src/Foo.java":{"2":"  first();","3":"  second();","5":"// end"}}}
+```
+
+**本地模型修复指令**　只重写 `shadow_review/source.py`，保留 `load_fixture(path)` 与 `load_gerrit(base_url,change)`。以上述 wire JSON 和预期快照为输入输出对照，同时遵守 02-source.md 的校验、读取上限、超时及禁止重定向约束。fixture 已是归一化快照。遇到版本不明、二进制、截断或无法解析的 diff 应报错，不能视作无新增行。不要改测试或其他文件。
+
+--- shadow_review/source.py ---
+"""Source adapters for shadow review: fixture and Gerrit REST."""
+
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+
+_GERRIT_HPM = b")]}'"
+_MAX_BYTES = 10 * 1024 * 1024
+_TIMEOUT = 30
+_SKIP_FILES = frozenset({"/COMMIT_MSG", "/MERGE_LIST"})
+
+
+def _reject_duplicates(pairs):
+    seen = set()
+    for key, _ in pairs:
+        if key in seen:
+            raise ValueError(f"Duplicate JSON key: {key}")
+        seen.add(key)
+    return dict(pairs)
+
+
+def _no_redirect(req):
+    class _Handler(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            raise ValueError(f"Redirect blocked: {code}")
+    opener = urllib.request.build_opener(_Handler)
+    return opener.open(req, timeout=_TIMEOUT)
+
+
+def _fetch(url):
+    req = urllib.request.Request(url, method="GET")
+    try:
+        with _no_redirect(req) as resp:
+            raw = resp.read(_MAX_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        raise ValueError(f"HTTP {exc.code} for {url}") from exc
+    except urllib.error.URLError as exc:
+        raise ValueError(f"Request failed for {url}: {exc.reason}") from exc
+    if len(raw) > _MAX_BYTES:
+        raise ValueError("Response exceeds read limit")
+    return raw
+
+
+def _parse_gerrit_json(raw):
+    if not raw.startswith(_GERRIT_HPM):
+        raise ValueError("Missing Gerrit anti-hijack prefix")
+    body = raw[len(_GERRIT_HPM):]
+    if body.startswith(b"\n"):
+        body = body[1:]
+    try:
+        return json.loads(body, object_pairs_hook=_reject_duplicates)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError(f"Invalid JSON: {exc}") from exc
+
+
+def _require_sha(value, label):
+    if not isinstance(value, str) or not value or len(value) < 4:
+        raise ValueError(f"Invalid {label}")
+    return value
+
+
+def _require_int(value, label):
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ValueError(f"Invalid {label}")
+    return value
+
+
+def _require_str(value, label):
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"Invalid {label}")
+    return value
+
+
+def _extract_uploader(rev):
+    uploader = rev.get("uploader")
+    if not isinstance(uploader, dict):
+        return None
+    aid = uploader.get("_account_id")
+    if not isinstance(aid, int) or isinstance(aid, bool) or aid <= 0:
+        return None
+    return aid
+
+
+def _extract_base_sha(rev):
+    commit = rev.get("commit")
+    if not isinstance(commit, dict):
+        raise ValueError("Missing commit in revision")
+    parents = commit.get("parents")
+    if not isinstance(parents, list) or len(parents) != 1:
+        raise ValueError("Expected exactly one parent commit")
+    parent = parents[0]
+    if not isinstance(parent, dict):
+        raise ValueError("Invalid parent entry")
+    return _require_sha(parent.get("commit"), "base_sha")
+
+
+def _parse_diff_content(content):
+    lines = {}
+    new_line = 0
+    if not isinstance(content, list):
+        raise ValueError("Invalid diff content")
+    for chunk in content:
+        if not isinstance(chunk, dict):
+            raise ValueError("Invalid diff chunk")
+        ab = chunk.get("ab")
+        a = chunk.get("a")
+        b = chunk.get("b")
+        for side in (ab, a, b):
+            if side is not None and not isinstance(side, list):
+                raise ValueError("Diff side is not a list")
+            if side is not None:
+                for item in side:
+                    if not isinstance(item, str):
+                        raise ValueError("Non-string in diff side")
+        if ab:
+            new_line += len(ab)
+        if b:
+            for text in b:
+                new_line += 1
+                lines[str(new_line)] = text
+    return lines
+
+
+def load_fixture(path):
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh, object_pairs_hook=_reject_duplicates)
+    if not isinstance(data, dict):
+        raise ValueError("Fixture root is not an object")
+    instance = _require_str(data.get("instance"), "instance")
+    project = _require_str(data.get("project"), "project")
+    change = _require_int(data.get("change"), "change")
+    patch_set = _require_int(data.get("patch_set"), "patch_set")
+    revision_sha = _require_sha(data.get("revision_sha"), "revision_sha")
+    base_sha = _require_sha(data.get("base_sha"), "base_sha")
+    branch = _require_str(data.get("branch"), "branch")
+    uploader_id = data.get("uploader_id")
+    if uploader_id is not None:
+        uploader_id = _require_int(uploader_id, "uploader_id")
+        if uploader_id <= 0:
+            uploader_id = None
+    raw_lines = data.get("lines")
+    if not isinstance(raw_lines, dict):
+        raise ValueError("lines is not an object")
+    lines = {}
+    for file_path, file_lines in raw_lines.items():
+        file_path = _require_str(file_path, "file path")
+        if not isinstance(file_lines, dict):
+            raise ValueError(f"lines for {file_path} is not an object")
+        parsed = {}
+        for line_no_str, text in file_lines.items():
+            if not isinstance(line_no_str, str):
+                raise ValueError(f"Line number key not a string: {line_no_str}")
+            try:
+                int(line_no_str)
+            except ValueError:
+                raise ValueError(f"Invalid line number: {line_no_str}")
+            if not isinstance(text, str):
+                raise ValueError(f"Line content not a string in {file_path}")
+            parsed[line_no_str] = text
+        lines[file_path] = parsed
+    return {
+        "instance": instance,
+        "project": project,
+        "change": change,
+        "patch_set": patch_set,
+        "revision_sha": revision_sha,
+        "base_sha": base_sha,
+        "branch": branch,
+        "uploader_id": uploader_id,
+        "lines": lines,
+    }
+
+
+def load_gerrit(base_url, change):
+    parsed_url = urllib.parse.urlparse(base_url)
+    if parsed_url.scheme not in ("http", "https"):
+        raise ValueError("Only HTTP(S) URLs allowed")
+    if parsed_url.username or parsed_url.password:
+        raise ValueError("Credentials in URL not allowed")
+    base = base_url.rstrip("/")
+    change_num = int(change)
+    detail_url = (
+        f"{base}/changes/{change_num}/detail"
+        "?o=CURRENT_REVISION&o=CURRENT_COMMIT"
+    )
+    raw = _fetch(detail_url)
+    detail = _parse_gerrit_json(raw)
+    if not isinstance(detail, dict):
+        raise ValueError("Detail response is not an object")
+
+    if detail.get("_number") is not None:
+        if _require_int(detail["_number"], "_number") != change_num:
+            raise ValueError("Change number mismatch")
+    if detail.get("status") != "NEW":
+        raise ValueError("Change is not NEW")
+    if detail.get("work_in_progress"):
+        raise ValueError("Change is work in progress")
+
+    project = _require_str(detail.get("project"), "project")
+    branch = _require_str(detail.get("branch"), "branch")
+    current_revision = _require_sha(
+        detail.get("current_revision"), "current_revision"
+    )
+    revisions = detail.get("revisions")
+    if not isinstance(revisions, dict):
+        raise ValueError("Missing or invalid revisions")
+    rev = revisions.get(current_revision)
+    if not isinstance(rev, dict):
+        raise ValueError("Current revision not found in revisions")
+
+    patch_set = _require_int(rev.get("_number"), "patch_set")
+    uploader_id = _extract_uploader(rev)
+    base_sha = _extract_base_sha(rev)
+
+    encoded_rev = urllib.parse.quote(current_revision, safe="")
+    files_url = (
+        f"{base}/changes/{change_num}/revisions"
+        f"/{encoded_rev}/files/"
+    )
+    raw_files = _fetch(files_url)
+    file_list = _parse_gerrit_json(raw_files)
+    if not isinstance(file_list, dict):
+        raise ValueError("File list response is not an object")
+
+    lines = {}
+    for file_path in file_list:
+        if file_path in _SKIP_FILES:
+            continue
+        meta = file_list[file_path]
+        if not isinstance(meta, dict):
+            raise ValueError(f"Invalid file metadata for {file_path}")
+        if meta.get("binary"):
+            raise ValueError(f"Binary file not supported: {file_path}")
+        if meta.get("truncated"):
+            raise ValueError(f"Truncated diff for {file_path}")
+        if meta.get("skip_diff"):
+            raise ValueError(f"Skipped diff for {file_path}")
+        encoded_path = urllib.parse.quote(file_path, safe="")
+        diff_url = (
+            f"{base}/changes/{change_num}/revisions"
+            f"/{encoded_rev}/files/{encoded_path}/diff"
+        )
+        raw_diff = _fetch(diff_url)
+        diff_data = _parse_gerrit_json(raw_diff)
+        if not isinstance(diff_data, dict):
+            raise ValueError(f"Diff response not an object for {file_path}")
+        content = diff_data.get("content")
+        if content is None:
+            raise ValueError(f"Missing diff content for {file_path}")
+        parsed = _parse_diff_content(content)
+        if not parsed:
+            raise ValueError(f"No reviewable lines for {file_path}")
+        lines[file_path] = parsed
+
+    if not lines:
+        raise ValueError("No reviewable files found")
+
+    return {
+        "instance": base,
+        "project": project,
+        "change": change_num,
+        "patch_set": patch_set,
+        "revision_sha": current_revision,
+        "base_sha": base_sha,
+        "branch": branch,
+        "uploader_id": uploader_id,
+        "lines": lines,
+    }
+只交付修复后的完整源码，无其他文档。沿用已正确的 URL 编码、拒绝重定向、协议字段及数组处理。必要修复：所有 SHA 必须正好40个小写十六进制字符，不能只检查长度>=4；change、patch_set 为非布尔正整数；非法 uploader_id 一律 None，不能用通用整数检查报错。fixture 为非空字典要有可审新增行，行号键必须规范正十进制串（拒绝0、00、负数、空格），每行无内嵌换行。Gerrit 仿真 detail 含 status NEW。拒绝标明 binary 或 truncated、skip、_more_files、空或未知块、ab 与修改混用的 diff，不接收错误 SHA；规则同样适用 fixture。保持简洁。禁网络写入，禁止大量无关改动。
+本次交付方式优先。禁止调用工具，直接返回一个 markdown 的 python 围栏代码块，内容为 shadow_review/source.py 全部最终源码。不输出其他内容。缩进四空格，文件可独立编译，Python 标准库。不要省略任何实现。

@@ -35,7 +35,8 @@
           "body": {
             "temperature": 0.1,
             "think": false,
-            "reasoning_effort": "none"
+            "reasoning_effort": "none",
+            "max_tokens": 4800
           }
         },
         "gemma4:26b": {
@@ -56,7 +57,8 @@
           "body": {
             "temperature": 0.1,
             "think": false,
-            "reasoning_effort": "none"
+            "reasoning_effort": "none",
+            "max_tokens": 4800
           }
         }
       }
@@ -73,6 +75,19 @@
       "mode": "primary",
       "description": "本地离线单文件交付",
       "system": "你是离线 Python 代码生成代理。无工具。唯一交付物是本轮指定的完整 Python 文件，所有依赖和约定已作为文字输入。只输出一个 ```python 代码块，完整源码，不能输出设计、路径名、工具请求、解释或待办。外部执行器会原样保存文件并测试。不要询问，不要复述任务。使用 Python 3.12 标准库，准确遵循用户文本中指明的所有字段和接口。",
+      "steps": 3,
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "patch_author": {
+      "mode": "primary",
+      "description": "离线精准修复",
+      "system": "你是本地 Python 工程师，只返回一个 JSON 数组。无工具、无思考或解释文字。每个对象有 before 和 after 两个字符串。before 是给定文件内唯一、原样含缩进和换行的精确片段，after 是开发者给出的直接替换代码。接收器依顺序逐个原样查找，仅匹配一次才自动应用，并校验语法。用 JSON 转义换行和双引号。禁止改其它行为，禁止路径、Markdown 围栏、整文件重写。",
       "steps": 3,
       "permissions": [
         {

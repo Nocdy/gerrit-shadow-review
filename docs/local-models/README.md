@@ -1,6 +1,6 @@
 # 离线 OpenCode 开发手册
 
-本次任务由 GPT-6.3 Astra 编写规格并负责独立功能审查。产品实现交给 OpenCode 与本地 Qwen4:35b-a3b，测试和烟测交给 OpenCode 与本地 Gemma4:26b。此次 Gemma 代替 DeepSeek V4 Flash。开发负责人已确认下列运行环境、插件加载和规范校验结果。OpenCode 已收到实现任务，CLI 和功能验收仍待执行。
+本次任务由 GPT-6.3 Astra 编写规格并负责独立功能审查。OpenCode 与本地 Qwen4:35b-a3b 生成产品代码、烟测脚本并修正测试；Gemma4:26b 生成多个测试初稿，其中 tests/test_open_review.py 经 Qwen4 进一步修订。DeepSeek V4 Flash 尚未实测。固定回放与真实 Qwen 烟测均已退出 0，结果见下文。
 
 ## 复用开发环境
 
@@ -26,15 +26,20 @@ openspec validate run-shadow-review --strict
 
 本次严格校验已通过。它检查规格工件；运行行为由[黑盒验收表](../verification/shadow-acceptance.md)逐项验证。
 
-## 单文件任务
+## 通过 file_author 交付单个文件
 
-从开发容器的项目根目录调用 OpenCode，将一个文件的全文作为一个参数传入。01 使用内置 build，02 至 05 使用限制上下文的自定义主代理 intranet_builder；下列第二条以 02 示范相同调用方式。第三条是后续使用 Gemma 编写测试的示例。
+开发容器首选自定义主代理 `file_author`。它禁用所有工具。调用者把完整原文件（增量修改时）、当前任务、接口约定及输出格式组装为一次请求，经标准输入交给交付程序。程序读取完整文本，将其作为以下 OpenCode 命令的最后一个参数。这里的 `request_text` 指程序从标准输入取得的原始请求文本。
 
 ```sh
-opencode run --standalone --agent build --model intranet/qwen4:35b-a3b --format json --auto "$(cat docs/local-models/01-model.md)"
-opencode run --standalone --agent intranet_builder --model intranet/qwen4:35b-a3b --format json --auto "$(cat docs/local-models/02-source.md)"
-opencode run --standalone --agent intranet_builder --model intranet/gemma4:26b --format json --auto "$(cat docs/local-models/07-tests-model-policy.md)"
+opencode run --standalone --agent file_author --model intranet/qwen4:35b-a3b --format json "$request_text"
+opencode run --standalone --agent file_author --model intranet/gemma4:26b --format json "$request_text"
 ```
+
+两条命令分别选择 Qwen 和 Gemma。两者的 Python 交付协议相同：OpenCode 退出码为 0、结束原因为 `stop`、最终答复恰含一个完整的 `python` 围栏且内容通过语法检查，才将围栏内字节原样保存到预定目标。调用者在写入后另行执行测试。交付失败时保留失败记录并向本地模型重发修复请求。所有产品文件和测试均由本地模型生成，Codex 负责规格、验收和取证，无人工修改模型输出的步骤。
+
+成功请求按 `docs/local-models/requests/<job>.txt` 归档，内容为实际发送的完整文本。交付清单位于 `docs/local-models/requests/manifest.json`，按成功生成步骤关联请求、模型、目标文件与哈希。复现时重放归档请求，核对本次生成内容和测试结果。本目录编号提示词用于组装请求。早期的 `build` 和 `intranet_builder` 曾反复扫描上下文、触发压缩，未产生预期文件。Qwen 的本地提供方可设置 `body.reasoning_effort=none`；真实内网 SDK 的字段以实际请求协议为准。
+
+局部修复可改用 `patch_author`，要求模型只返回带 before、after 的 JSON。接收程序核对 before 在当前目标中恰好出现一次才替换，出现零次或多次均拒收；保留修前修后哈希并重跑原场景。三个插件已加载；禁用工具的生成代理仍需调用者提供上下文、核对输出和执行测试，插件加载记录不能证明每个插件参与过某一次生成。
 
 | 阶段 | 选用本目录的同名 .md 文件 | 实际检查 |
 |---|---|---|
@@ -43,24 +48,21 @@ opencode run --standalone --agent intranet_builder --model intranet/gemma4:26b -
 | 独立测试 | 06-tests-source、07-tests-model-policy、08-tests-cli | 在标准库 unittest 的输出中核对场景与退出码 |
 | 烟测 | 09-smoke | 独立临时库分别验证 fixture、模拟 Gerrit 和真实模型 |
 | 定点修复 | repair | 替换四个占位项，重跑同一输入与回归用例 |
+| 增量规则 | 10-open-review、11-tests-open-review、12-model-review-repair | 依据 expand-shadow-analysis 验证 SQL 字面规则、技术疑点和模型报告校验 |
+| 打包文件 | 14-packaging | 分别核对 TOML、忽略规则和 Python 包入口 |
 
-## 扩展 Java 与 SQL 技术评审
+按 `openspec/changes/expand-shadow-analysis/` 扩展时，向 Qwen 分别提交 model.py 与 policy.py 的完整上下文。再向 Gemma 提交独立测试任务。[打包提示词](14-packaging.md)也按目标文件分别调用。现有 Python 交付程序只接受 Python 围栏。另行接收 TOML 或忽略文件时，分别使用对应类型的单一围栏，校验 TOML 可以解析、忽略项不会排除受控文件，并保留原始输出与哈希。
 
-01 的首次调用使用默认 build。该会话反复读取上下文并触发压缩，未写入目标文件。重试时保留原提示词，使用 intranet_builder，在本地 Qwen 的提供方请求配置中将 `body.reasoning_effort` 设为 `none`。换用内网 SDK 时，以本单位实际支持的配置字段及发出的请求为准。通过会话日志核对具体写入路径和验证命令，单凭会话结束无法确认文件已生成。
+## 已验证的烟测与复跑方法
+
+开发容器 `gsr-dev` 中，固定回放记录在 `/tmp/pilot03`，真实 Qwen 记录在 `/tmp/liveQA`。两份 evidence.json 均标为 SUCCESS，各记录了 9 个仿真 Gerrit GET。两次普通任务在 SQLite 中都是 STANDARD / HOLD，model_source 分别为 replay 和 live，后者的 model_name 为 qwen4:35b-a3b。两次免评记录均为 EXEMPT，verdict 为 NULL。人工 HOLD 是烟测输入；这组数据用于检查流程，无法衡量真实评审一致率。首次两份摘要中的 compare_results 为空，详细结论取自各目录的 smoke1.db 与 smoke2.db。后续由 Qwen4 补齐导出，最终固定回放、Qwen4 与 Gemma4 三次复跑均已保留完整对照。见[最终验收](../verification/final.md)。
+
+在项目根目录选择新的输出目录复跑：
 
 ```sh
-opencode run --standalone --agent intranet_builder --model intranet/qwen4:35b-a3b --format json --auto "$(cat docs/local-models/01-model.md)"
+python3 scripts/shadow_smoke.py --out /tmp/review-replay-new
+python3 scripts/shadow_smoke.py --out /tmp/review-live-new --model-url http://127.0.0.1:11434/v1/chat/completions --model-name qwen4:35b-a3b
 ```
-
-增量任务以 `openspec/changes/expand-shadow-analysis/` 为准。实现 [10-open-review](10-open-review.md) 时分两次指定目标文件，先改模型提示与校验，再改服务端规则。两处均写入后交由 Gemma 执行[增量测试任务](11-tests-open-review.md)。
-
-```sh
-opencode run --standalone --agent intranet_builder --model intranet/qwen4:35b-a3b --format json --auto "目标文件 shadow_review/model.py。$(cat docs/local-models/10-open-review.md)"
-opencode run --standalone --agent intranet_builder --model intranet/qwen4:35b-a3b --format json --auto "目标文件 shadow_review/policy.py。$(cat docs/local-models/10-open-review.md)"
-opencode run --standalone --agent intranet_builder --model intranet/gemma4:26b --format json --auto "$(cat docs/local-models/11-tests-open-review.md)"
-```
-
-## 运行验收
 
 运行 `python -m unittest discover -s tests -v`。再建临时 SQLite 库，使用同一份样例依次运行 run、未锁定的 compare、human、锁定后的 compare，保存每条命令、退出码和脱敏输出。盲审人员在独立锁定前只查看任务回执。
 

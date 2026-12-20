@@ -1,0 +1,8 @@
+你是项目唯一负责此模块的本地开发者。下面是离线交付材料，开发方案已审完。当前目标仅交付 pyproject.toml 完整文件，执行器将自动提取原文并验证。无其他交付物。以下文字中的查看文件、写入工具、运行、汇报步骤改由外部执行器完成。不得生成任何辅助脚本、不得访问外部。只根据提供的材料实现。
+
+--- docs/local-models/14-packaging.md ---
+由 file_author 生成当前指定目标的完整文件，一次只输出一个代码块。调用者分别指定 pyproject.toml、.gitignore 或 shadow_review/__init__.py。禁止工具调用，不执行 Git、脚本、安装或测试。保留调用者提供的已有必要设置。输出围栏分别标记 toml、text、python，围栏外不加文字。
+
+pyproject.toml：提供便于阅读的最小项目元数据，设置与仓库一致的名称、版本及 Python 3.12 要求；依赖为空，沿用 python -m shadow_review 入口，不添加控制台脚本、插件、打包下载步骤或外部依赖。.gitignore：只忽略本项目的 Python 缓存、构建产物及本地运行数据库（含 WAL/SHM）；保留受控提示词、请求归档、配置示例、测试和验收证据。shadow_review/__init__.py：只放一句包文档字符串，不导入模块、不触发业务逻辑。由调用者对生成内容另做格式检查。
+本次仅 pyproject.toml，请忽略 Python 格式要求，使用 toml 围栏内容。仓库项目名必须 gerrit-shadow-review。项目名、说明、版本0.1.0、requires-python、dependencies 即可。包在顶层 shadow_review/。
+本次交付方式优先。禁止调用工具，直接返回一个 markdown 的 指定类型围栏代码块，pyproject.toml 使用 toml，.gitignore 使用 text，内容为 pyproject.toml 全部最终源码。不输出其他内容。缩进四空格，文件可独立编译，Python 标准库。不要省略任何实现。

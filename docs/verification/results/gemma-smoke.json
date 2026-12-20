@@ -1,0 +1,104 @@
+{
+  "scenarios": [
+    {
+      "name": "standard",
+      "status": "PASS"
+    },
+    {
+      "name": "exempt",
+      "status": "PASS"
+    }
+  ],
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/changes/42/detail"
+    },
+    {
+      "method": "GET",
+      "path": "/changes/42/revisions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/"
+    },
+    {
+      "method": "GET",
+      "path": "/changes/42/revisions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/cleanup.sql/diff"
+    },
+    {
+      "method": "GET",
+      "path": "/changes/42/detail"
+    },
+    {
+      "method": "GET",
+      "path": "/changes/42/revisions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/"
+    },
+    {
+      "method": "GET",
+      "path": "/changes/42/revisions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/cleanup.sql/diff"
+    },
+    {
+      "method": "GET",
+      "path": "/changes/42/detail"
+    },
+    {
+      "method": "GET",
+      "path": "/changes/42/revisions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/"
+    },
+    {
+      "method": "GET",
+      "path": "/changes/42/revisions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/cleanup.sql/diff"
+    }
+  ],
+  "compare_results": [
+    {
+      "task_id": 1,
+      "instance": "http://127.0.0.1:43015",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "HOLD",
+      "ci_ok": true,
+      "human_verdict": "HOLD",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [
+        {
+          "rule_id": "SQL_DELETE_ALL",
+          "severity": "P1",
+          "path": "cleanup.sql",
+          "line": 1,
+          "quote": "DELETE FROM customer;",
+          "explanation": "A bare DELETE FROM statement without a WHERE clause was detected. The source matches an unconditional delete form; please verify whether this statement is actually executed.",
+          "suggestion": "Confirm whether a WHERE clause is required to limit the deletion scope, or whether this is an intentional full-table operation."
+        }
+      ],
+      "reasons": [],
+      "model_source": "live",
+      "model_name": "gemma4:26b"
+    },
+    {
+      "task_id": 1,
+      "instance": "http://127.0.0.1:43015",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "EXEMPT",
+      "verdict": null,
+      "ci_ok": true,
+      "human_verdict": "HOLD",
+      "agreement": null,
+      "would_submit": true,
+      "superseded": false,
+      "findings": [],
+      "reasons": [],
+      "model_source": "exempt",
+      "model_name": ""
+    }
+  ],
+  "model_name": "gemma4:26b",
+  "status": "SUCCESS"
+}

@@ -1,0 +1,1 @@
+{"instance":"demo","project":"billing","change":105,"patch_set":1,"branch":"develop","uploader_id":20,"revision_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","base_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","lines":{"Handler.java":{"12":"String customer = null;","13":"return customer.trim();"}}}

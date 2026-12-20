@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!shadow_review/
+!shadow_review/*.py
+!tests/
+!tests/*.py
+!scripts/
+!scripts/*.py

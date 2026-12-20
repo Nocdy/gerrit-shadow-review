@@ -1,0 +1,9 @@
+Python 3.12.12
+opencode v2.5.1
+2.4.1
+v24.22.3
+Iface	Destination	Gateway 	Flags	RefCnt	Use	Metric	Mask		MTU	Window	IRTT
+e55390301544f18d7c5d80cff2295d9227830e575ec408fdeae00b73f601b236  /root/.config/opencode/opencode.json
+msg="loading plugin" id=/opt/superpowers
+msg="loading plugin" id=/opt/toolchain/node_modules/@tarquinen/opencode-dcp
+msg="loading plugin" id=/opt/toolchain/node_modules/oh-my-opencode-slim

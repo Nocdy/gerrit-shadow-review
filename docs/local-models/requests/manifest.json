@@ -1,0 +1,418 @@
+{
+  "shadow_review/__init__.py": {
+    "sha256": "89e86448d926cc9147614872e23398e5cedd71cb9b77b6c548a6278dc22901db",
+    "steps": [
+      {
+        "job": "packagepy",
+        "request": "packagepy.txt",
+        "request_sha256": "a16854aaab9d3fbafaadeec7ec10b3d4d650fe88d68e8faff5a7cc05fedb72e4",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "89e86448d926cc9147614872e23398e5cedd71cb9b77b6c548a6278dc22901db",
+        "finish": "stop"
+      }
+    ]
+  },
+  "shadow_review/source.py": {
+    "sha256": "60a25398ccdec82afcf6c3fb008a8c9caaf1eba280a40138182fe518468bd062",
+    "steps": [
+      {
+        "job": "source4",
+        "request": "source4.txt",
+        "request_sha256": "6437514470fc51877c1958a619e6c6f1e166881eef13905f3c1336340bdf1c66",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "60a25398ccdec82afcf6c3fb008a8c9caaf1eba280a40138182fe518468bd062",
+        "finish": "stop"
+      }
+    ]
+  },
+  "shadow_review/model.py": {
+    "sha256": "3910afce74063595912cc37f3f7334660817ac670eff6b9803a666a16bfc9fba",
+    "steps": [
+      {
+        "job": "12-model-final",
+        "request": "12-model-final.txt",
+        "request_sha256": "07c37e79f453f1d9c8b143ab92a51d6a50e6ca27ebb055ef66444d12ce3daef3",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "da6a51bfbb31a5a07c9b09c896164f73196930829b66c9f0b9b86e79ac4e1856",
+        "finish": "stop"
+      },
+      {
+        "job": "model3",
+        "request": "model3.txt",
+        "request_sha256": "5effc82268d470942ab77cfb212b01a0cd2091fba794dd69de1b510eceb040f8",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "patch_author",
+        "input_sha256": "da6a51bfbb31a5a07c9b09c896164f73196930829b66c9f0b9b86e79ac4e1856",
+        "output_sha256": "3910afce74063595912cc37f3f7334660817ac670eff6b9803a666a16bfc9fba",
+        "finish": "stop"
+      }
+    ]
+  },
+  "shadow_review/policy.py": {
+    "sha256": "298706c45ffa9943604b94c3ccbb81ea77e75b588077b9b6911ecc6680e8e0ed",
+    "steps": [
+      {
+        "job": "pol3",
+        "request": "pol3.txt",
+        "request_sha256": "532eda3e28217bc34f7654e2a32efc94dea0922c05ee46e1e6c7ce3ddd89ecb8",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "1b82ef51c95874ba2990ae232f346a75259db7451d55ce22695b43df7922034b",
+        "finish": "stop"
+      },
+      {
+        "job": "policy5",
+        "request": "policy5.txt",
+        "request_sha256": "7ed4f6a36f1cee226791223024ba9a006a58078de406f2a2c3f1ae7d5a48d749",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "patch_author",
+        "input_sha256": "1b82ef51c95874ba2990ae232f346a75259db7451d55ce22695b43df7922034b",
+        "output_sha256": "298706c45ffa9943604b94c3ccbb81ea77e75b588077b9b6911ecc6680e8e0ed",
+        "finish": "stop"
+      }
+    ]
+  },
+  "shadow_review/store.py": {
+    "sha256": "76baa327130291717e0e64d06d5a0b502e33373def7c19210aad28abe2af1422",
+    "steps": [
+      {
+        "job": "store2",
+        "request": "store2.txt",
+        "request_sha256": "6102db4b7d5ea8b3aea7cf7f6fa4a491f68c903d2853f0afac7ea43e7853174a",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "35631a65e1df5358ba15ee6804a7d53f09bb6d2ea65b675128461ead89858fdf",
+        "finish": "stop"
+      },
+      {
+        "job": "store3",
+        "request": "store3.txt",
+        "request_sha256": "21cbcabe06b05ec10dbca8469335210159d028f72860b42760897b6ff2087a85",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "patch_author",
+        "input_sha256": "35631a65e1df5358ba15ee6804a7d53f09bb6d2ea65b675128461ead89858fdf",
+        "output_sha256": "76baa327130291717e0e64d06d5a0b502e33373def7c19210aad28abe2af1422",
+        "finish": "stop"
+      }
+    ]
+  },
+  "shadow_review/__main__.py": {
+    "sha256": "44c79c3ec3ed4ae11b83f36b375d6f58ef1141910f5b821d4eae502f568065c0",
+    "steps": [
+      {
+        "job": "cli3",
+        "request": "cli3.txt",
+        "request_sha256": "45be1dd9273ab3db58842debcef58123e0b60f26a7141bba260f8851a7066a03",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "44c79c3ec3ed4ae11b83f36b375d6f58ef1141910f5b821d4eae502f568065c0",
+        "finish": "stop"
+      }
+    ]
+  },
+  "tests/test_model_policy.py": {
+    "sha256": "8d7967213f3b1abffd38987eb8ec74892c683541c43c2fbb51b73a53e86accbf",
+    "steps": [
+      {
+        "job": "tm3",
+        "request": "tm3.txt",
+        "request_sha256": "24eba949ecd0f4ec685bff01a8800a4eca388bde6eac4b66b5412d948d1b7f59",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "8d7967213f3b1abffd38987eb8ec74892c683541c43c2fbb51b73a53e86accbf",
+        "finish": "stop"
+      }
+    ]
+  },
+  "tests/test_shadow_cli.py": {
+    "sha256": "914bd8f96580f067529affca3e5a0fecca836aa3c4904f41bd9863a35691191d",
+    "steps": [
+      {
+        "job": "t-cli3",
+        "request": "t-cli3.txt",
+        "request_sha256": "6dbca972059d47022b8b1713f75f22853a664498fa566887ef7b9a3a7d23341f",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "a0128fd61f1779689e716a43b33620f2e3fb9b5c8b84293b8b4b5ec1157536b9",
+        "finish": "stop"
+      },
+      {
+        "job": "tclifix4",
+        "request": "tclifix4.txt",
+        "request_sha256": "37145a1b1c8fda7f00d7d96411dac4be8722eac1cb8644416590cf9f8bc9bf77",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "patch_author",
+        "input_sha256": "a0128fd61f1779689e716a43b33620f2e3fb9b5c8b84293b8b4b5ec1157536b9",
+        "output_sha256": "914bd8f96580f067529affca3e5a0fecca836aa3c4904f41bd9863a35691191d",
+        "finish": "stop"
+      }
+    ]
+  },
+  "tests/test_source.py": {
+    "sha256": "14fadd271e7c3195a77e03f89b326c3ec2edb8cceb53e1828e70da3f075a7623",
+    "steps": [
+      {
+        "job": "ts4",
+        "request": "ts4.txt",
+        "request_sha256": "8e042b8e6ec700ab1fd9ae5f2cb8969502d53bd14b77bc3e15d309f02b130a53",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "3fbb0d1d02301dfa1a0c0b769f656de72f41502d8fdaeae5213ac63b9ec5df48",
+        "finish": "stop"
+      },
+      {
+        "job": "tsfix5",
+        "request": "tsfix5.txt",
+        "request_sha256": "03c3249a82c0da0f9406a2c75c0c90972d1ffcfe7dce0120a5c7279195448e84",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "patch_author",
+        "input_sha256": "3fbb0d1d02301dfa1a0c0b769f656de72f41502d8fdaeae5213ac63b9ec5df48",
+        "output_sha256": "14fadd271e7c3195a77e03f89b326c3ec2edb8cceb53e1828e70da3f075a7623",
+        "finish": "stop"
+      }
+    ]
+  },
+  "tests/test_open_review.py": {
+    "sha256": "7d644fb2dcee8f5c5ddfd47d477fb730259db38fa2cdb59a56cda37005864c81",
+    "steps": [
+      {
+        "job": "g-tech3",
+        "request": "g-tech3.txt",
+        "request_sha256": "513eda0ab337c8d813ae5299303516e1ab50fa573e600e6ad6fd018517255aaf",
+        "model": "gemma4:26b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "1ecfc86f47e25decc15185395fe11add04cd4f877b4b40ef388902709f04053b",
+        "finish": "stop"
+      },
+      {
+        "job": "techfix4",
+        "request": "techfix4.txt",
+        "request_sha256": "984c2137a226f760de935530939446cb0809091b36556b0373249dce71485d05",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "patch_author",
+        "input_sha256": "1ecfc86f47e25decc15185395fe11add04cd4f877b4b40ef388902709f04053b",
+        "output_sha256": "e4a21efcfe3fe7d2f4ed1636d779c39aab0c2ea843eb8d5540b86270e804822d",
+        "finish": "stop"
+      },
+      {
+        "job": "trimtech",
+        "request": "trimtech.txt",
+        "request_sha256": "1a5739324de302e82d3c09b65d7eb59c8ffdcab1528f927bf1f453c87091bb77",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "patch_author",
+        "input_sha256": "e4a21efcfe3fe7d2f4ed1636d779c39aab0c2ea843eb8d5540b86270e804822d",
+        "output_sha256": "7d644fb2dcee8f5c5ddfd47d477fb730259db38fa2cdb59a56cda37005864c81",
+        "finish": "stop"
+      }
+    ]
+  },
+  "tests/test_recovery.py": {
+    "sha256": "f1d4616a08e0bd6bd7b5d16171747cd08656a7b66c990690695710aa3a12c2ab",
+    "steps": [
+      {
+        "job": "t-recovery",
+        "request": "t-recovery.txt",
+        "request_sha256": "590ab9d13d45186f29f9e1593a680a5fa4598d48e18d5e5c9febe1983d4608ee",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "d90d4e9de3d1cec984926fa097b93b2841bef8061006295ab5382d47e6bbcb65",
+        "finish": "stop"
+      },
+      {
+        "job": "recovery2",
+        "request": "recovery2.txt",
+        "request_sha256": "d39d2ea2b8c1d5c28cb35de1166a9a1ae255fe31691f0dacad466cb374c0e017",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "patch_author",
+        "input_sha256": "d90d4e9de3d1cec984926fa097b93b2841bef8061006295ab5382d47e6bbcb65",
+        "output_sha256": "ff5b1b1f227a854a14b20b39d4b42b0e06ca027f9927a786b713b967adf09d96",
+        "finish": "stop"
+      },
+      {
+        "job": "recovery3",
+        "request": "recovery3.txt",
+        "request_sha256": "2e4665346f7fd024ae7745dc463c5fe92f08c9f0343678340ffe70c74679498f",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "patch_author",
+        "input_sha256": "ff5b1b1f227a854a14b20b39d4b42b0e06ca027f9927a786b713b967adf09d96",
+        "output_sha256": "f1d4616a08e0bd6bd7b5d16171747cd08656a7b66c990690695710aa3a12c2ab",
+        "finish": "stop"
+      }
+    ]
+  },
+  "scripts/shadow_smoke.py": {
+    "sha256": "487386cb81fa0763e9ddc0293ffe76ef9fd7dfbd82764b738fac23dff95a6f51",
+    "steps": [
+      {
+        "job": "smoke3",
+        "request": "smoke3.txt",
+        "request_sha256": "249cf20d7b3f3f103e77ec45818059991b711b89479dec69ea18c73d11299d3f",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "e11cc36300ed36ebb9253e740828af815e968368f9c7a12694d2f51408192cff",
+        "finish": "stop"
+      },
+      {
+        "job": "smfix",
+        "request": "smfix.txt",
+        "request_sha256": "cbb029d69a12fb7f7abb1b2a54f6ba1dda70114690ec7848dbe04855788ccdaf",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "patch_author",
+        "input_sha256": "e11cc36300ed36ebb9253e740828af815e968368f9c7a12694d2f51408192cff",
+        "output_sha256": "0dbd7756b955794734265d9cc75042a83610425413689999f48186f35bed773b",
+        "finish": "stop"
+      },
+      {
+        "job": "smfix2",
+        "request": "smfix2.txt",
+        "request_sha256": "52483f41e2b707ad991799c4bdc060d0fec74a5dd099f7f997b23dbf489864c9",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "patch_author",
+        "input_sha256": "0dbd7756b955794734265d9cc75042a83610425413689999f48186f35bed773b",
+        "output_sha256": "4bd9e543f14baff14dd64bc1f021263bc22d2fbf0f0855be3f855ef030111714",
+        "finish": "stop"
+      },
+      {
+        "job": "trimsmoke",
+        "request": "trimsmoke.txt",
+        "request_sha256": "c222678205ac139e69ec4889d3bfc6accdc89b655a44eceb970c35a481700fab",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "patch_author",
+        "input_sha256": "4bd9e543f14baff14dd64bc1f021263bc22d2fbf0f0855be3f855ef030111714",
+        "output_sha256": "487386cb81fa0763e9ddc0293ffe76ef9fd7dfbd82764b738fac23dff95a6f51",
+        "finish": "stop"
+      }
+    ]
+  },
+  "pyproject.toml": {
+    "sha256": "a01d5f8aafbdc23ae31832ca8758b26acc226e899b1a10412ae664435b6aae38",
+    "steps": [
+      {
+        "job": "toml",
+        "request": "toml.txt",
+        "request_sha256": "90081b5f65c0a6efc5c553199c98b4fddd734c89fea8e3a55ddad73be3ee89ec",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "a01d5f8aafbdc23ae31832ca8758b26acc226e899b1a10412ae664435b6aae38",
+        "finish": "stop"
+      }
+    ]
+  },
+  ".gitignore": {
+    "sha256": "d2500ebd1b7bfa05428e7e660dc5153cfdf7840773fafda19b3c7b01a6fbe1ce",
+    "steps": [
+      {
+        "job": "ignore",
+        "request": "ignore.txt",
+        "request_sha256": "faf0b6cbf9ecdd19d1bfea9eccd1853a51ee5507550e06d0458f5f50a945840d",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "d2500ebd1b7bfa05428e7e660dc5153cfdf7840773fafda19b3c7b01a6fbe1ce",
+        "finish": "stop"
+      }
+    ]
+  },
+  "Dockerfile": {
+    "sha256": "aa4b4a770c753ca8007c9803941ae0f650d985d7d9ba0472309e2878e3f217c8",
+    "steps": [
+      {
+        "job": "dockerfile2",
+        "request": "dockerfile2.txt",
+        "request_sha256": "23a156485f10cd4018d54fc311e453509f76530d8ce31280eb293d739001419d",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "aa4b4a770c753ca8007c9803941ae0f650d985d7d9ba0472309e2878e3f217c8",
+        "finish": "stop"
+      }
+    ]
+  },
+  ".dockerignore": {
+    "sha256": "bdfce1ff56ba24d2b88e8acda244c7c4d15f737d772d5a0d634e8d844d67c720",
+    "steps": [
+      {
+        "job": "dockerignore",
+        "request": "dockerignore.txt",
+        "request_sha256": "e36b1a6e4a54c26938ecc92214eadf05c8bb84a01cb4646c4c15ce1c7f46ae53",
+        "model": "qwen4:35b-a3b",
+        "provider": "intranet",
+        "opencode": "2.5.1",
+        "agent": "file_author",
+        "input_sha256": null,
+        "output_sha256": "bdfce1ff56ba24d2b88e8acda244c7c4d15f737d772d5a0d634e8d844d67c720",
+        "finish": "stop"
+      }
+    ]
+  }
+}

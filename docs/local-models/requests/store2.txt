@@ -1,0 +1,278 @@
+你是项目唯一负责此模块的本地开发者。下面是离线交付材料，开发方案已审完。当前目标仅交付 shadow_review/store.py 完整文件，执行器将自动提取原文并验证。无其他交付物。以下文字中的查看文件、写入工具、运行、汇报步骤改由外部执行器完成。不得生成任何辅助脚本、不得访问外部。只根据提供的材料实现。
+
+--- docs/local-models/04-store.md ---
+只写 shadow_review/store.py。标准库 sqlite3，公开 open_db(path)->conn、claim(conn,snapshot)->(task_id,should_run)、finish(conn,task_id,route,result)->None、lock_human(conn,task_id,verdict)->None、compare(conn,task_id)->dict。以 OpenSpec 为准。部署为单个活动 CLI 写入者；绑定 SQL 参数，事务提交。
+claim 在模型请求前先持久化 pending；进程退出后重启可续做。终态重复调用返回同一 ID、should_run=False；同编号不同 SHA 或过时版本拒绝，新补丁取代旧版并保留历史。以 instance/project/change/patch_set 隔离，绑定 revision_sha、base_sha。finish 保存路由、证据、来源、CI 资格与技术意见，EXEMPT 的 verdict 为 null，拒绝旧任务迟到结果。
+lock_human 原子锁定该任务首份人工意见，拒绝覆盖；compare 锁前拒绝且不泄露，锁后给出同版双方意见及差异。新补丁不继承旧人工意见。错误收敛、无网络。使用临时库分别验证 pending 重启、终态去重、新旧版本冲突和锁定后比较；记录实测与退出码。
+
+--- shadow_review/store.py ---
+"""shadow_review/store.py — SQLite persistence for shadow review tasks."""
+
+import json
+import sqlite3
+
+
+def open_db(path):
+    """Open (or create) the SQLite database and ensure the schema exists."""
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS tasks (
+            task_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            instance      TEXT    NOT NULL,
+            project       TEXT    NOT NULL,
+            change_num    INTEGER NOT NULL,
+            patch_set     INTEGER NOT NULL,
+            revision_sha  TEXT    NOT NULL,
+            base_sha      TEXT    NOT NULL,
+            status        TEXT    NOT NULL DEFAULT 'pending',
+            route         TEXT,
+            verdict       TEXT,
+            ci_ok         INTEGER,
+            findings      TEXT,
+            reasons       TEXT,
+            model_source  TEXT,
+            model_name    TEXT,
+            human_verdict TEXT,
+            created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
+            updated_at    TEXT    NOT NULL DEFAULT (datetime('now'))
+        )
+    """)
+    conn.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_task_key
+        ON tasks (instance, project, change_num, patch_set)
+    """)
+    conn.commit()
+    return conn
+
+
+def claim(conn, snapshot):
+    """Persist a pending task before the model call.
+
+    Returns (task_id, should_run).
+
+    * should_run is True when the caller must proceed with the model call.
+    * If the same (instance, project, change, patch_set) already exists in a
+      terminal state with the same revision_sha, returns the existing task_id
+      with should_run=False (idempotent replay).
+    * If the same key exists with a *different* revision_sha (new patch set
+      for the same change), the old row is superseded: its status is set to
+      'superseded' and a fresh pending row is inserted.
+    * If the same key exists in a non-terminal state with a different
+      revision_sha, a ValueError is raised (stale version conflict).
+    """
+    instance = snapshot["instance"]
+    project = snapshot["project"]
+    change = snapshot["change"]
+    patch_set = snapshot["patch_set"]
+    revision_sha = snapshot["revision_sha"]
+    base_sha = snapshot["base_sha"]
+
+    cur = conn.execute(
+        "SELECT task_id, status, revision_sha FROM tasks "
+        "WHERE instance=? AND project=? AND change_num=? AND patch_set=?",
+        (instance, project, change, patch_set),
+    )
+    row = cur.fetchone()
+
+    if row is not None:
+        existing_id, existing_status, existing_sha = row
+
+        if existing_sha == revision_sha:
+            # Same revision — idempotent.
+            if existing_status in ("pending", "done"):
+                return (existing_id, False)
+            # Superseded or other terminal — treat as stale.
+            raise ValueError(
+                f"Task {existing_id} is in status '{existing_status}' "
+                f"and cannot be re-claimed."
+            )
+
+        # Different revision_sha for the same logical key.
+        if existing_status == "pending":
+            raise ValueError(
+                f"Stale version conflict: task {existing_id} is still pending "
+                f"with a different revision_sha."
+            )
+
+        # Old row is in a terminal state — supersede it.
+        conn.execute(
+            "UPDATE tasks SET status='superseded', "
+            "updated_at=datetime('now') WHERE task_id=?",
+            (existing_id,),
+        )
+
+    conn.execute(
+        "INSERT INTO tasks "
+        "(instance, project, change_num, patch_set, "
+        " revision_sha, base_sha, status) "
+        "VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+        (instance, project, change, patch_set, revision_sha, base_sha),
+    )
+    conn.commit()
+
+    cur = conn.execute(
+        "SELECT task_id FROM tasks "
+        "WHERE instance=? AND project=? AND change_num=? AND patch_set=? "
+        "AND status='pending'",
+        (instance, project, change, patch_set),
+    )
+    task_id = cur.fetchone()[0]
+    return (task_id, True)
+
+
+def finish(conn, task_id, route, result):
+    """Persist the model result for *task_id*.
+
+    *result* is a dict with keys: verdict, ci_ok, findings, reasons,
+    model_source, model_name.
+
+    For EXEMPT routes the verdict is stored as NULL.
+
+    Raises ValueError if the task is not in 'pending' status (late result
+    for an old or superseded task).
+    """
+    cur = conn.execute(
+        "SELECT status FROM tasks WHERE task_id=?", (task_id,)
+    )
+    row = cur.fetchone()
+    if row is None:
+        raise ValueError(f"Task {task_id} not found.")
+    if row[0] != "pending":
+        raise ValueError(
+            f"Task {task_id} is in status '{row[0]}'; "
+            f"cannot finish a non-pending task."
+        )
+
+    verdict = result.get("verdict")
+    if route == "EXEMPT":
+        verdict = None
+
+    ci_ok = result.get("ci_ok")
+    if ci_ok is not None:
+        ci_ok = int(bool(ci_ok))
+
+    findings = json.dumps(result.get("findings", []))
+    reasons = json.dumps(result.get("reasons", []))
+    model_source = result.get("model_source", "")
+    model_name = result.get("model_name", "")
+
+    conn.execute(
+        "UPDATE tasks SET "
+        "route=?, verdict=?, ci_ok=?, findings=?, reasons=?, "
+        "model_source=?, model_name=?, status='done', "
+        "updated_at=datetime('now') "
+        "WHERE task_id=?",
+        (route, verdict, ci_ok, findings, reasons,
+         model_source, model_name, task_id),
+    )
+    conn.commit()
+
+
+def lock_human(conn, task_id, verdict):
+    """Atomically lock the first human verdict for *task_id*.
+
+    *verdict* must be one of PASS, HOLD, ESCALATE.
+
+    Raises ValueError if the task does not exist, is not yet finished,
+    or already has a human verdict locked.
+    """
+    if verdict not in ("PASS", "HOLD", "ESCALATE"):
+        raise ValueError(
+            f"Invalid human verdict '{verdict}'; "
+            f"must be PASS, HOLD, or ESCALATE."
+        )
+
+    cur = conn.execute(
+        "SELECT status, human_verdict FROM tasks WHERE task_id=?",
+        (task_id,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        raise ValueError(f"Task {task_id} not found.")
+
+    status, existing_human = row
+
+    if status != "done":
+        raise ValueError(
+            f"Task {task_id} is in status '{status}'; "
+            f"cannot lock human verdict before the task is finished."
+        )
+
+    if existing_human is not None:
+        raise ValueError(
+            f"Task {task_id} already has a human verdict "
+            f"'{existing_human}'; overwriting is not allowed."
+        )
+
+    conn.execute(
+        "UPDATE tasks SET human_verdict=?, updated_at=datetime('now') "
+        "WHERE task_id=?",
+        (verdict, task_id),
+    )
+    conn.commit()
+
+
+def compare(conn, task_id):
+    """Return a flat dict comparing AI and human verdicts for *task_id*.
+
+    Raises ValueError if the task does not exist or the human verdict has
+    not been locked yet (compare is refused before lock to avoid leaking
+    information).
+    """
+    cur = conn.execute(
+        "SELECT instance, project, change_num, patch_set, "
+        "       revision_sha, base_sha, route, verdict, ci_ok, "
+        "       findings, reasons, human_verdict "
+        "FROM tasks WHERE task_id=?",
+        (task_id,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        raise ValueError(f"Task {task_id} not found.")
+
+    (instance, project, change_num, patch_set,
+     revision_sha, base_sha, route, verdict, ci_ok,
+     findings_json, reasons_json, human_verdict) = row
+
+    if human_verdict is None:
+        raise ValueError(
+            f"Task {task_id} has no locked human verdict; "
+            f"cannot compare before lock_human."
+        )
+
+    findings = json.loads(findings_json) if findings_json else []
+    reasons = json.loads(reasons_json) if reasons_json else []
+
+    # Determine agreement.
+    if route == "EXEMPT":
+        agreement = None
+    else:
+        agreement = (verdict == human_verdict)
+
+    # would_submit: pilot simulation gate — CI valid AND (PASS or EXEMPT).
+    ci_valid = bool(ci_ok)
+    if route == "EXEMPT":
+        would_submit = ci_valid
+    else:
+        would_submit = ci_valid and (verdict == "PASS")
+
+    return {
+        "task_id": task_id,
+        "instance": instance,
+        "project": project,
+        "change": change_num,
+        "patch_set": patch_set,
+        "revision_sha": revision_sha,
+        "base_sha": base_sha,
+        "route": route,
+        "verdict": verdict,
+        "ci_ok": ci_ok,
+        "findings": findings,
+        "reasons": reasons,
+        "human_verdict": human_verdict,
+        "agreement": agreement,
+        "would_submit": would_submit,
+    }
+针对初版复核，重写完整、简洁、可编译的 store.py。用单个 SQLite 事务读写，保持 tasks 表及接口。严格按 (instance, project, change) 查询已入库的最大 patch_set，低于最大值一律 ValueError。新版本使更早所有状态 superseded，历史数据保留。相同补丁号的 SHA 或 base_sha 不同一律 ValueError。相同版本 pending 重新返回原 id 和 True，done 返回原 id 和 False。只有本版 pending 才可 finish；route 只能 STANDARD 或 EXEMPT；锁定人工意见只能针对当前 done 且 human_verdict IS NULL。两者用带条件的原子 SQL 更新检查影响行数，不匹配抛 ValueError。compare 必须已 done 且录入人工意见。输出平铺 JSON，包含 task_id/instance/project/change/patch_set/revision_sha/base_sha/route/verdict/ci_ok(布尔)/human_verdict/agreement/would_submit/findings/reasons/model_source/model_name。EXEMPT 的 verdict、agreement 为 None。只有 CI 有效且 PASS 或 EXEMPT 才 would_submit。保持短事务。
+本次交付方式优先。禁止调用工具，直接返回一个 markdown 的 python 围栏代码块，内容为 shadow_review/store.py 全部最终源码。不输出其他内容。缩进四空格，文件可独立编译，Python 标准库。不要省略任何实现。

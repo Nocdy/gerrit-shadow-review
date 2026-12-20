@@ -1,0 +1,1347 @@
+{
+  "clean": {
+    "json": {
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "branch": "develop",
+      "uploader_id": 19,
+      "lines": {
+        "src/Foo.java": {
+          "2": "  return name.trim();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": []
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "PASS",
+      "ci_ok": true,
+      "human_verdict": "PASS",
+      "agreement": true,
+      "would_submit": true,
+      "superseded": false,
+      "findings": [],
+      "reasons": [],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "conflict": {
+    "json": {
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "branch": "develop",
+      "uploader_id": 19,
+      "lines": {
+        "X.java": {
+          "2": "<<<<<<< LEFT"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": []
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "HOLD",
+      "ci_ok": true,
+      "human_verdict": "HOLD",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [
+        {
+          "rule_id": "CONFLICT_MARKER",
+          "severity": "P1",
+          "path": "X.java",
+          "line": 2,
+          "quote": "<<<<<<< LEFT",
+          "explanation": "A merge conflict marker was detected at the beginning of this line. This indicates an unresolved merge conflict in the source.",
+          "suggestion": "Resolve the merge conflict by choosing the correct version of the code and removing all conflict markers before committing."
+        }
+      ],
+      "reasons": [],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "different-project": {
+    "json": {
+      "instance": "http://gerrit.local",
+      "project": "other",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "branch": "develop",
+      "uploader_id": 19,
+      "lines": {
+        "src/Foo.java": {
+          "2": "  return name.trim();"
+        }
+      },
+      "owner": {
+        "_account_id": 19
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": []
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "http://gerrit.local",
+      "project": "other",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "PASS",
+      "ci_ok": true,
+      "human_verdict": "PASS",
+      "agreement": true,
+      "would_submit": true,
+      "superseded": false,
+      "findings": [],
+      "reasons": [],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "exempt": {
+    "json": {
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "branch": "develop",
+      "uploader_id": 19,
+      "lines": {
+        "src/Foo.java": {
+          "2": "  return name.trim();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "EXEMPT",
+      "verdict": null,
+      "ci_ok": true,
+      "human_verdict": "PASS",
+      "agreement": null,
+      "would_submit": true,
+      "superseded": false,
+      "findings": [],
+      "reasons": [],
+      "model_source": "exempt",
+      "model_name": ""
+    }
+  },
+  "missing-model": {
+    "json": {
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "branch": "develop",
+      "uploader_id": 19,
+      "lines": {
+        "src/Foo.java": {
+          "2": "  return name.trim();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "ESCALATE",
+      "ci_ok": true,
+      "human_verdict": "ESCALATE",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [],
+      "reasons": [
+        "Report is incomplete or missing",
+        "Report is incomplete",
+        "model_failed"
+      ],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "review": {
+    "json": {
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "branch": "develop",
+      "uploader_id": 19,
+      "lines": {
+        "src/Foo.java": {
+          "2": "  return name.trim();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": [
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "src/Foo.java",
+          "line": 2,
+          "quote": "  return name.trim();",
+          "explanation": "若 name 为空，trim 会触发空指针",
+          "suggestion": "核对调用方非空约束"
+        }
+      ]
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "ESCALATE",
+      "ci_ok": true,
+      "human_verdict": "ESCALATE",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "src/Foo.java",
+          "line": 2,
+          "quote": "  return name.trim();",
+          "explanation": "若 name 为空，trim 会触发空指针",
+          "suggestion": "核对调用方非空约束",
+          "status": "pending_review"
+        }
+      ],
+      "reasons": [
+        "Pending tech reviews require human review"
+      ],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "stale-ci": {
+    "json": {
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "branch": "develop",
+      "uploader_id": 19,
+      "lines": {
+        "src/Foo.java": {
+          "2": "  return name.trim();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "dddddddddddddddddddddddddddddddddddddddd",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": []
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "PASS",
+      "ci_ok": false,
+      "human_verdict": "PASS",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [],
+      "reasons": [
+        "CI evidence is missing or invalid"
+      ],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "unknown": {
+    "json": {
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "branch": "develop",
+      "uploader_id": null,
+      "lines": {
+        "src/Foo.java": {
+          "2": "  return name.trim();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": []
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "http://gerrit.local",
+      "project": "demo",
+      "change": 42,
+      "patch_set": 3,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "PASS",
+      "ci_ok": true,
+      "human_verdict": "PASS",
+      "agreement": true,
+      "would_submit": true,
+      "superseded": false,
+      "findings": [],
+      "reasons": [],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "disagree": {
+    "json": {
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "branch": "develop",
+      "uploader_id": 19,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lines": {
+        "Handler.java": {
+          "3": "return customer.getId();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": [
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "Handler.java",
+          "line": 3,
+          "quote": "return customer.getId();",
+          "explanation": "customer 可能为空",
+          "suggestion": "核实调用方对 customer 的非空约束"
+        }
+      ]
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "locked": {
+      "error": "operation failed"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "ESCALATE",
+      "ci_ok": true,
+      "human_verdict": "PASS",
+      "agreement": false,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "Handler.java",
+          "line": 3,
+          "quote": "return customer.getId();",
+          "explanation": "customer 可能为空",
+          "suggestion": "核实调用方对 customer 的非空约束",
+          "status": "pending_review"
+        }
+      ],
+      "reasons": [
+        "Pending tech reviews require human review"
+      ],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "exempt-sql": {
+    "json": {
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "branch": "develop",
+      "uploader_id": 19,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lines": {
+        "db/jobs.sql": {
+          "9": "delete FROM job_queue;"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": []
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "locked": {
+      "error": "operation failed"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "EXEMPT",
+      "verdict": null,
+      "ci_ok": true,
+      "human_verdict": "HOLD",
+      "agreement": null,
+      "would_submit": true,
+      "superseded": false,
+      "findings": [],
+      "reasons": [],
+      "model_source": "exempt",
+      "model_name": ""
+    }
+  },
+  "java": {
+    "json": {
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "branch": "develop",
+      "uploader_id": 19,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lines": {
+        "Handler.java": {
+          "3": "return customer.getId();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": [
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "Handler.java",
+          "line": 3,
+          "quote": "return customer.getId();",
+          "explanation": "customer 可能为空",
+          "suggestion": "核实调用方对 customer 的非空约束"
+        }
+      ]
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "locked": {
+      "error": "operation failed"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "ESCALATE",
+      "ci_ok": true,
+      "human_verdict": "ESCALATE",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "Handler.java",
+          "line": 3,
+          "quote": "return customer.getId();",
+          "explanation": "customer 可能为空",
+          "suggestion": "核实调用方对 customer 的非空约束",
+          "status": "pending_review"
+        }
+      ],
+      "reasons": [
+        "Pending tech reviews require human review"
+      ],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "legacy": {
+    "json": {
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "branch": "develop",
+      "uploader_id": 19,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lines": {
+        "X.java": {
+          "2": "<<<<<<< LEFT"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": [
+        {
+          "rule_id": "CONFLICT_MARKER",
+          "severity": "P1",
+          "path": "X.java",
+          "line": 2,
+          "quote": "<<<<<<< LEFT"
+        }
+      ]
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "locked": {
+      "error": "operation failed"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "HOLD",
+      "ci_ok": true,
+      "human_verdict": "HOLD",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [
+        {
+          "rule_id": "CONFLICT_MARKER",
+          "severity": "P1",
+          "path": "X.java",
+          "line": 2,
+          "quote": "<<<<<<< LEFT",
+          "explanation": "A merge conflict marker was detected at the beginning of this line. This indicates an unresolved merge conflict in the source.",
+          "suggestion": "Resolve the merge conflict by choosing the correct version of the code and removing all conflict markers before committing."
+        }
+      ],
+      "reasons": [],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "mixed": {
+    "json": {
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "branch": "develop",
+      "uploader_id": 19,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lines": {
+        "db/jobs.sql": {
+          "9": "delete FROM job_queue;",
+          "10": "SELECT * FROM a, b;"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": [
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "db/jobs.sql",
+          "line": 10,
+          "quote": "SELECT * FROM a, b;",
+          "explanation": "关联条件可能遗漏",
+          "suggestion": "核查关联键"
+        }
+      ]
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "locked": {
+      "error": "operation failed"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "HOLD",
+      "ci_ok": true,
+      "human_verdict": "HOLD",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [
+        {
+          "rule_id": "SQL_DELETE_ALL",
+          "severity": "P1",
+          "path": "db/jobs.sql",
+          "line": 9,
+          "quote": "delete FROM job_queue;",
+          "explanation": "A bare DELETE FROM statement without a WHERE clause was detected. The source matches an unconditional delete form; please verify whether this statement is actually executed.",
+          "suggestion": "Confirm whether a WHERE clause is required to limit the deletion scope, or whether this is an intentional full-table operation."
+        },
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "db/jobs.sql",
+          "line": 10,
+          "quote": "SELECT * FROM a, b;",
+          "explanation": "关联条件可能遗漏",
+          "suggestion": "核查关联键",
+          "status": "pending_review"
+        }
+      ],
+      "reasons": [
+        "Pending tech reviews alongside confirmed violations"
+      ],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "no-advice": {
+    "json": {
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "branch": "develop",
+      "uploader_id": 19,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lines": {
+        "Handler.java": {
+          "3": "return customer.getId();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": [
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "Handler.java",
+          "line": 3,
+          "quote": "return customer.getId();",
+          "explanation": "customer 可能为空",
+          "suggestion": " "
+        }
+      ]
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "locked": {
+      "error": "operation failed"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "ESCALATE",
+      "ci_ok": true,
+      "human_verdict": "ESCALATE",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [],
+      "reasons": [
+        "TECH_REVIEW validation failed: suggestion is missing or empty",
+        "Some model findings could not be validated"
+      ],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "no-reason": {
+    "json": {
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "branch": "develop",
+      "uploader_id": 19,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lines": {
+        "Handler.java": {
+          "3": "return customer.getId();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": [
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "Handler.java",
+          "line": 3,
+          "quote": "return customer.getId();",
+          "explanation": "",
+          "suggestion": "核实调用方对 customer 的非空约束"
+        }
+      ]
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "locked": {
+      "error": "operation failed"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "ESCALATE",
+      "ci_ok": true,
+      "human_verdict": "ESCALATE",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [],
+      "reasons": [
+        "TECH_REVIEW validation failed: explanation is missing or empty",
+        "Some model findings could not be validated"
+      ],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "old-line": {
+    "json": {
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "branch": "develop",
+      "uploader_id": 19,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lines": {
+        "Handler.java": {
+          "3": "return customer.getId();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": [
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "Handler.java",
+          "line": 8,
+          "quote": "return customer.getId();",
+          "explanation": "customer 可能为空",
+          "suggestion": "核实调用方对 customer 的非空约束"
+        }
+      ]
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "locked": {
+      "error": "operation failed"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "ESCALATE",
+      "ci_ok": true,
+      "human_verdict": "ESCALATE",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [],
+      "reasons": [
+        "TECH_REVIEW validation failed: line number not found in snapshot",
+        "Some model findings could not be validated"
+      ],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "other-file": {
+    "json": {
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "branch": "develop",
+      "uploader_id": 19,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lines": {
+        "Handler.java": {
+          "3": "return customer.getId();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": [
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "Other.java",
+          "line": 3,
+          "quote": "return customer.getId();",
+          "explanation": "customer 可能为空",
+          "suggestion": "核实调用方对 customer 的非空约束"
+        }
+      ]
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "locked": {
+      "error": "operation failed"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "ESCALATE",
+      "ci_ok": true,
+      "human_verdict": "ESCALATE",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [],
+      "reasons": [
+        "TECH_REVIEW validation failed: path not found in snapshot",
+        "Some model findings could not be validated"
+      ],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "sql-filtered": {
+    "json": {
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "branch": "develop",
+      "uploader_id": 19,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lines": {
+        "db/jobs.sql": {
+          "9": "DELETE FROM job_queue WHERE done = 1;"
+        },
+        "notes.txt": {
+          "1": "DELETE FROM job_queue;"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": []
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "locked": {
+      "error": "operation failed"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "PASS",
+      "ci_ok": true,
+      "human_verdict": "PASS",
+      "agreement": true,
+      "would_submit": true,
+      "superseded": false,
+      "findings": [],
+      "reasons": [],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "sql-rule": {
+    "json": {
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "branch": "develop",
+      "uploader_id": 19,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lines": {
+        "db/jobs.sql": {
+          "9": "delete FROM job_queue;"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": []
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "locked": {
+      "error": "operation failed"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "HOLD",
+      "ci_ok": true,
+      "human_verdict": "HOLD",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [
+        {
+          "rule_id": "SQL_DELETE_ALL",
+          "severity": "P1",
+          "path": "db/jobs.sql",
+          "line": 9,
+          "quote": "delete FROM job_queue;",
+          "explanation": "A bare DELETE FROM statement without a WHERE clause was detected. The source matches an unconditional delete form; please verify whether this statement is actually executed.",
+          "suggestion": "Confirm whether a WHERE clause is required to limit the deletion scope, or whether this is an intentional full-table operation."
+        }
+      ],
+      "reasons": [],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  },
+  "wrong-quote": {
+    "json": {
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "branch": "develop",
+      "uploader_id": 19,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lines": {
+        "Handler.java": {
+          "3": "return customer.getId();"
+        }
+      }
+    },
+    "ci": {
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "SUCCESS",
+      "required_passed": true
+    },
+    "review": {
+      "complete": true,
+      "findings": [
+        {
+          "rule_id": "TECH_REVIEW",
+          "severity": "P1",
+          "path": "Handler.java",
+          "line": 3,
+          "quote": "old text",
+          "explanation": "customer 可能为空",
+          "suggestion": "核实调用方对 customer 的非空约束"
+        }
+      ]
+    },
+    "blind": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "locked": {
+      "error": "operation failed"
+    },
+    "human": {
+      "task_id": 1,
+      "status": "done"
+    },
+    "result": {
+      "task_id": 1,
+      "instance": "demo",
+      "project": "billing",
+      "change": 42,
+      "patch_set": 1,
+      "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "route": "STANDARD",
+      "verdict": "ESCALATE",
+      "ci_ok": true,
+      "human_verdict": "ESCALATE",
+      "agreement": true,
+      "would_submit": false,
+      "superseded": false,
+      "findings": [],
+      "reasons": [
+        "TECH_REVIEW validation failed: quote does not match snapshot content",
+        "Some model findings could not be validated"
+      ],
+      "model_source": "replay",
+      "model_name": ""
+    }
+  }
+}

@@ -1,0 +1,110 @@
+你是项目唯一负责此模块的本地开发者。下面是离线交付材料，开发方案已审完。当前目标仅交付 tests/test_open_review.py 完整文件，执行器将自动提取原文并验证。无其他交付物。以下文字中的查看文件、写入工具、运行、汇报步骤改由外部执行器完成。不得生成任何辅助脚本、不得访问外部。只根据提供的材料实现。
+
+--- tests/test_open_review.py ---
+import unittest
+from shadow_review.policy import decide
+
+class TestOpenReview(unittest.TestCase):
+    def setUp(self):
+        self.base_snapshot = {
+            'revision_sha': 'abc123rev',
+            'base_sha': 'def456base',
+            'lines': {}
+        }
+        self.valid_ci = {
+            'status': 'SUCCESS',
+            'required_passed': True,
+            'revision_sha': 'abc123rev',
+            'base_sha': 'def456base'
+        }
+        self.empty_report = {'complete': True, 'findings': []}
+
+    def test_sql_delete_all_detection(self):
+        # Test various valid SQL_DELETE_ALL patterns
+        patterns = [
+            "DELETE FROM users;",
+            "  delete  from  table_name  ;",
+            "DELETE\tFROM\ttable_name\t;",
+            "delete from my_table_123 ;"
+        ]
+        for p in patterns:
+            snapshot = {**self.base_snapshot, 'lines': {'test.sql': {'10': p}}}
+            res = decide(snapshot, self.empty_report, self.valid_ci)
+            self.assertEqual(res['verdict'], 'HOLD')
+            self.assertEqual(res['findings'][0]['rule_id'], 'SQL_DELETE_ALL')
+            self.assertEqual(res['findings'][0]['line'], 10)
+
+        # Test non-matching patterns
+        bad_patterns = [
+            "DELETE FROM users WHERE id=1;", # Has WHERE
+            "DELETE FROM \"users\";",        # Quoted table
+            "DELETE FROM users",             # No semicolon
+            "DELETE FROM 123table;",         # Invalid table name
+            "SELECT * FROM users;",          # Wrong command
+            "DELETE FROM users -- comment;"  # Not matching the strict regex end
+        ]
+        for bp in bad_patterns:
+            snapshot = {**self.base_snapshot, 'lines': {'test.sql': {'1': bp}}}
+            res = decide(snapshot, self.empty_report, self.valid_ci)
+            self.assertEqual(res['verdict'], 'PASS')
+
+    def test_tech_review_validation(self):
+        # Valid TECH_REVIEW
+        tr_finding = {
+            'rule_id': 'TECH_REVIEW', 'severity': 'P1', 'path': 'app.java',
+            'line': 5, 'quote': 'val = null;', 'explanation': 'risk', 'suggestion': 'fix'
+        }
+        snapshot = {**self.base_snapshot, 'lines': {'app.java': {'5': 'val = null;'}}}
+        res = decide(snapshot, {'complete': True, 'findings': [tr_finding]}, self.valid_ci)
+        self.assertEqual(res['verdict'], 'ESCALATE')
+        self.assertEqual(res['findings'][0]['status'], 'pending_review')
+
+        # Invalid: Wrong extension
+        tr_finding['path'] = 'app.txt'
+        res = decide(snapshot, {'complete': True, 'findings': [tr_finding]}, self.valid_ci)
+        self.assertEqual(res['verdict'], 'ESCALATE')
+
+        # Invalid: Missing explanation
+        tr_finding = {**tr_finding, 'path': 'app.java', 'explanation': ''}
+        res = decide(snapshot, {'complete': True, 'findings': [tr_finding]}, self.valid_ci)
+        self.assertEqual(res['verdict'], 'ESCALATE')
+
+        # Invalid: Line mismatch
+        tr_finding = {**tr_finding, 'path': 'app.java', 'explanation': 'ok', 'line': 99}
+        res = decide(snapshot, {'complete': True, 'findings': [tr_finding]}, self.valid_ci)
+        self.assertEqual(res['verdict'], 'ESCALATE')
+
+    def test_verdict_priority_and_combinations(self):
+        # P1 (SQL) + TECH_REVIEW -> HOLD
+        snapshot = {**self.base_snapshot, 'lines': {'a.sql': {'1': 'DELETE FROM t;'}}}
+        tr = {'rule_id': 'TECH_REVIEW', 'severity': 'P1', 'path': 'b.java', 'line': 1, 
+              'quote': 'x', 'explanation': 'e', 'suggestion': 's'}
+        snap_with_java = {**snapshot, 'lines': {**snapshot['lines'], 'b.java': {'1': 'x'}}}
+        res = decide(snap_with_java, {'complete': True, 'findings': [tr]}, self.valid_ci)
+        self.assertEqual(res['verdict'], 'HOLD')
+
+        # Conflict Marker + SQL -> HOLD
+        snapshot = {**self.base_snapshot, 'lines': {'a.sql': {'1': '<<<<<<< conflict\nDELETE FROM t;'}}}
+        # Note: The scanner checks if the line *starts* with marker. 
+        # If the line is exactly the marker, it's a finding.
+        snapshot = {**self.base_snapshot, 'lines': {'a.sql': {'1': '<<<<<<< ', '2': 'DELETE FROM t;'}}}
+        res = decide(snapshot, self.empty_report, self.valid_ci)
+        self.assertEqual(res['verdict'], 'HOLD')
+
+    def test_ci_validation(self):
+        bad_ci = {'status': 'SUCCESS', 'required_passed': False, 'revision_sha': 'abc123rev', 'base_sha': 'def456base'}
+        res = decide(self.base_snapshot, self.empty_report, bad_ci)
+        self.assertFalse(res['ci_ok'])
+        self.assertEqual(res['verdict'], 'ESCALATE')
+
+if __name__ == '__main__':
+    unittest.main()
+
+--- docs/local-models/11-tests-open-review.md ---
+只写 tests/test_open_review.py。依据 openspec/changes/expand-shadow-analysis 和现有公开接口，用标准库 unittest、合成输入与临时库验证增量行为。测试输入独立于实现。不改产品或既有测试，无需外网。
+
+固定 .sql 新增行，混合大小写 DELETE FROM、水平空白、分号前空白、简单表名均应正确识别 SQL_DELETE_ALL/P1。分别构造带 WHERE、引号/点号表名、尾随注释、缺少分号、非 ASCII 空白、.SQL 后缀、仅出现在旧行的反例；断言不会确认此规则。覆盖模型漏报、错误引文以及与 CONFLICT_MARKER 同时出现的情形，按规范观察已确认发现及剩余范围。
+
+对 .java、.sql 两种后缀各用一条 TECH_REVIEW，核对精确路径、新侧行号、原文、非空白 explanation 与 suggestion。有效案例仅 ESCALATE；缺字段、空白字段或错行不得成为确认结论。另设确定性 HOLD 与候选并存，断言 HOLD 优先、候选与建议仍可追溯。用公开 CLI 与临时回放验证锁定前不可见、锁后同版保留人工复核信息。旧回放仍兼容。运行 python -m unittest discover -s tests -p test_open_review.py -v，再跑完整 discover；回报命令、实际用例计数、退出码及未通过场景。
+请只修复最后一个 test_ci_validation() 的规范错误：有效的干净报告且没有字面违规时，无论 CI 失败、缺失或旧版，技术 verdict 必须仍为 PASS，ci_ok 是 False。之前错误预期 ESCALATE 已由设计方否决。正好保留前面已有三个测试组的真实断言，可以增加正常行伪报 CONFLICT_MARKER -> ESCALATE 的反例。仍然从 shadow_review.policy 直接导入真实 decide，不允许 mock、pass 或替换模块。排除行尾空格。
+本次交付方式优先。禁止调用工具，直接返回一个 markdown 的 python 围栏代码块，内容为 tests/test_open_review.py 全部最终源码。不输出其他内容。缩进四空格，文件可独立编译，Python 标准库。不要省略任何实现。
