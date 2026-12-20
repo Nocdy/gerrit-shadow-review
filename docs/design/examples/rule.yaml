@@ -1,0 +1,22 @@
+id: JAVA-TX-001
+version: 1
+level: organization
+enabled: true
+scope:
+  language: java
+  match_any:
+    - transaction_annotation
+    - transaction_xml
+    - reachable_transaction_boundary
+severity: P1
+instruction: |
+  检查本次变化是否引入捕获异常后部分提交的路径。
+  查找事务入口、调用方式、异常传播和回滚配置。
+  复核上游补偿、回滚标记、内层事务状态及基线行为。
+  只有 catch 语句时不得认定缺陷。
+evidence_required:
+  - changed_failure_path
+  - transaction_boundary
+  - observable_effect_vs_baseline
+on_confirmed: HOLD
+on_uncertain: ESCALATE

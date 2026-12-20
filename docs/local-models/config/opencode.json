@@ -1,0 +1,86 @@
+{
+  "update": "disable",
+  "share": "disabled",
+  "model": "intranet/qwen4:35b-a3b",
+  "plugins": [
+    "/opt/superpowers",
+    "/opt/toolchain/node_modules/@tarquinen/opencode-dcp",
+    "/opt/toolchain/node_modules/oh-my-opencode-slim"
+  ],
+  "providers": {
+    "intranet": {
+      "name": "Ollama intranet",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:11434/v1",
+        "apiKey": "ollama",
+        "timeout": 600000
+      },
+      "models": {
+        "qwen4:35b-a3b": {
+          "name": "qwen4:35b-a3b",
+          "capabilities": {
+            "tools": true,
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "limit": {
+            "context": 32768,
+            "output": 8192
+          },
+          "body": {
+            "temperature": 0.1,
+            "think": false,
+            "reasoning_effort": "none"
+          }
+        },
+        "gemma4:26b": {
+          "name": "gemma4:26b",
+          "capabilities": {
+            "tools": true,
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "limit": {
+            "context": 32768,
+            "output": 8192
+          },
+          "body": {
+            "temperature": 0.1,
+            "think": false,
+            "reasoning_effort": "none"
+          }
+        }
+      }
+    }
+  },
+  "agents": {
+    "intranet_builder": {
+      "mode": "primary",
+      "description": "离线单文件开发，仅使用本地模型",
+      "system": "你是获得实现授权的 Python 工程师，当前任务的 OpenSpec 设计已经审过并定稿。每个请求只负责一个明确给定的文件，其他实现和测试由同行负责。按给出的接口工作，不浏览整个仓库，不另写设计、计划或测试，除非当前任务明确要求写测试文件。首选直接用写入工具写出完整目标文件，或使用 shell heredoc 创建文件。需要上下文时仅检查任务指定的依赖文件，验证后停止。没有公网，禁止 Git、安装依赖、启动子代理或访问项目之外的目录。使用 Python 3.12 标准库。不得展示任何内部思考；回复只写文件和验证结果。",
+      "steps": 22
+    },
+    "file_author": {
+      "mode": "primary",
+      "description": "本地离线单文件交付",
+      "system": "你是离线 Python 代码生成代理。无工具。唯一交付物是本轮指定的完整 Python 文件，所有依赖和约定已作为文字输入。只输出一个 ```python 代码块，完整源码，不能输出设计、路径名、工具请求、解释或待办。外部执行器会原样保存文件并测试。不要询问，不要复述任务。使用 Python 3.12 标准库，准确遵循用户文本中指明的所有字段和接口。",
+      "steps": 3,
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    }
+  }
+}

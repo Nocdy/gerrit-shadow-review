@@ -1,0 +1,68 @@
+# 设计样例。域名、账号、路径和数值均需在内网校验。
+# 凭据只在服务端按环境变量名读取。不要在此填写真实凭据。
+mode: shadow
+writeback: false
+auto_merge: false
+storage:
+  mode: file
+  path: /data/ai-review/database/review.db
+gerrit:
+  instance: intranet-example
+  url: https://gerrit.example.invalid
+  username_env: REVIEW_GERRIT_USERNAME
+  token_env: REVIEW_GERRIT_TOKEN
+  stream_events: true
+  poll_interval_seconds: 60
+  poll_overlap_seconds: 300
+  approval_label: AI-Review
+  copy_approval: false
+projects:
+  - id: demo
+    auto_merge: false
+    default_reviewer_group: demo-maintainers
+    repositories:
+      - name: example/collection-service
+        instance: intranet-example
+        auto_merge: false
+        exempt_uploader_ids: [100001]
+        allow_branches: [develop, "feature/*"]
+        deny_branches: [main, master, "release/*", "hotfix/*"]
+        require_independent_change: true
+        require_ci_success: true
+        standard:
+          risk_levels: [LOW]
+          max_files: 15
+          max_added_plus_deleted: 500
+        verification_profiles: [compile, unit_test, verify]
+model_gateway:
+  endpoint_env: REVIEW_MODEL_ENDPOINT
+  token_env: REVIEW_MODEL_TOKEN
+  model_env: REVIEW_MODEL_NAME
+  protocol: http_json
+  concurrency_global: 1
+  concurrency_per_task: 1
+  step_retries_after_first: 3
+  backoff_initial_seconds: 10
+  backoff_cap_seconds: 300
+  deadline_seconds: 3600
+  budgets:
+    simple: {active_seconds: 120, model_calls: 3, tool_calls: 10, tokens: 20000}
+    normal: {active_seconds: 300, model_calls: 10, tool_calls: 40, tokens: 80000}
+    complex: {active_seconds: 900, model_calls: 25, tool_calls: 100, tokens: 200000}
+executor:
+  type: vm
+  enabled: false
+  timeout_seconds: 600
+  vm:
+    workspace: /data/ai-review/workspaces
+    max_concurrency: 1
+    require_clean_baseline: true
+  docker:
+    enabled: false
+    image_digest_env: REVIEW_BUILD_IMAGE_DIGEST
+    network: none
+    privileged: false
+  profiles:
+    compile: {argv: [mvn, -B, -ntp, clean, compile]}
+    unit_test: {argv: [mvn, -B, -ntp, test], require_test_report: true}
+    verify: {argv: [mvn, -B, -ntp, verify], require_test_report: true}

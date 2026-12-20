@@ -1,0 +1,3 @@
+只改 shadow_review/__main__.py。先读 OpenSpec 和现有四个模块，以 argparse 实现 python -m shadow_review。run --db DB (--fixture FILE | --gerrit URL --change N) --ci FILE (--replay FILE | --model-url URL --model-name NAME)；豁免同时核对 --exempt-instance NAME --exempt-project NAME --exempt-id N 与当前快照。只认本版 uploader_id，未知身份不豁免。human --db DB --task N --verdict PASS|HOLD|ESCALATE；compare --db DB --task N。
+open_db、claim 得到 (task_id,should_run)，终态免重做，pending 可重启，旧版本拒绝。EXEMPT 在模型前分流，完全不读取回放或连接模型；finish 的 result 为 {verdict:null,ci_ok:ci_valid(snapshot,ci),findings:[],reasons:[]}。普通流程用 model.review、policy.decide、store.finish，失败可追踪、永不默认 PASS。仅 Gerrit GET。run 只输出任务 ID 和状态，human 调 lock_human，compare 锁前拒绝，锁后展示，错误非零且无泄露。
+用独立临时库实际跑 run、提前 compare、human、compare，报告命令、退出码、观察值。

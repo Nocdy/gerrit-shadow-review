@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "task_id": "10086",
+  "generation": 1,
+  "revision_sha": "0123456789abcdef0123456789abcdef01234567",
+  "review_complete": true,
+  "risk_level": "HIGH",
+  "recommendation": "HOLD",
+  "summary": "第二次写入失败时，修改后的方法仍提交了第一次写入。已在同一场景下对比基线与补丁结果。",
+  "checks": {
+    "impact": "COMPLETED",
+    "transaction": "COMPLETED",
+    "regression": "COMPLETED",
+    "independent_verification": "COMPLETED"
+  },
+  "findings": [
+    {
+      "rule_id": "JAVA-TX-001",
+      "severity": "P1",
+      "category": "TRANSACTION",
+      "file": "src/main/java/example/CustomerServiceImpl.java",
+      "line": 128,
+      "title": "第二次写入失败后仍提交第一次写入",
+      "description": "本次修改把重新抛出异常改为返回 false。事务结束后，地址表保留新值，审计表没有对应记录。",
+      "trigger": "先更新地址，再让审计写入在执行 SQL 前抛出 IllegalStateException。",
+      "impact": "调用方收到失败结果，但地址变更已提交。",
+      "evidence": [
+        { "ref": "diff-128", "fact": "第 128 行 catch 分支由重新抛出改为返回 false。" },
+        { "ref": "tx-boundary", "fact": "测试经代理调用事务入口，当前事务结束后用独立连接查询两张表。" },
+        { "ref": "test-before-after", "fact": "同一故障下基线两表均无变化，补丁只更新地址表。" }
+      ],
+      "suggestion": "恢复异常传播，或显式标记事务回滚并保留该回归测试。",
+      "verification": "CONFIRMED"
+    }
+  ],
+  "uncertainties": []
+}

@@ -1,0 +1,44 @@
+{
+  "preset": "intranet",
+  "presets": {
+    "intranet": {
+      "orchestrator": {
+        "model": "intranet/qwen4:35b-a3b",
+        "mcps": []
+      },
+      "oracle": {
+        "model": "intranet/gemma4:26b",
+        "mcps": []
+      },
+      "librarian": {
+        "model": "intranet/qwen4:35b-a3b",
+        "mcps": []
+      },
+      "explorer": {
+        "model": "intranet/gemma4:26b",
+        "mcps": []
+      },
+      "designer": {
+        "model": "intranet/qwen4:35b-a3b",
+        "mcps": []
+      },
+      "fixer": {
+        "model": "intranet/qwen4:35b-a3b",
+        "mcps": []
+      },
+      "observer": {
+        "model": "intranet/qwen4:35b-a3b",
+        "mcps": []
+      }
+    }
+  },
+  "disabled_mcps": [
+    "websearch",
+    "context7",
+    "grep_app",
+    "gh_grep"
+  ],
+  "tmux": {
+    "enabled": false
+  }
+}

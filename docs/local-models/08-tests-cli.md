@@ -1,0 +1,3 @@
+本轮只创建 tests/test_shadow_cli.py。先读 openspec/changes/run-shadow-review 和 docs/verification/shadow-acceptance.md，再从 python -m shadow_review 的 run、human、compare 正常入口做 unittest。不依赖实现私有函数。用 tempfile、subprocess、合成 fixture/replay、同一临时 SQLite 文件；不同版本用同一 Change 和不同固定 SHA。无需真实凭据。只访问测试用回环端口，禁止外网。若此提示与规范不同，以规范为准，回报差异。
+
+逐项观察：回执只含任务标识与状态，未锁定时 compare 退出非零且 stdout/stderr 均不含 AI 结论；单一任务独立锁定，第二次不同意见被拒，跨进程比较揭示同版双方意见。重复版本幂等、新版独立、旧版重放不成为最新版。当前上传者在本仓库名单内才 EXEMPT、模型调用为零、没有 AI verdict；owner 或 author 命中、未知上传者及其他项目均不继承。普通样例与假模型请求计数作对照。缺失 CI、CI 失败或旧 SHA 时无法拟放行。异常响应不得露出盲审答案。比较要断言输出内容而非只断言退出码。最后跑 python -m unittest discover -s tests -p test_shadow_cli.py -v，报告实际测试数、退出码、失败的具体合同。

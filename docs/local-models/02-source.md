@@ -1,0 +1,3 @@
+只改 shadow_review/source.py，用 Python 标准库实现 load_fixture(path)、load_gerrit(base_url, change)。两者返回同一快照 dict：instance、project、change、patch_set、revision_sha、base_sha、branch、uploader_id、lines。fixture 已是快照 JSON。lines 为 {仓库相对路径:{新侧行号十进制字符串:新增行原文}}。对所有输入校验版本身份、字段类型和行号；缺少或非法 uploader_id 保留为未知，绝不从其他身份回填。规范中如有更具体的字段约束，依 openspec/changes/run-shadow-review 执行。
+
+真实适配器从指定 Gerrit 只发 GET，不带请求体，禁跟随重定向，设超时和读取上限。去掉 Gerrit JSON 防劫持前缀后解析。数字 Change 的 detail 请求含 CURRENT_REVISION、CURRENT_COMMIT，固定 current_revision、当前版本 _number、上传者 _account_id、branch、project、基线；后续文件列表和逐文件差异均用固定 revision SHA，仓库路径按 Gerrit API 对单段编码。按 diff.content 的共同、删除、新增段分别维护新侧行号，删除不推进新侧行号，保留新增行空格。忽略 Gerrit 合成文件；无法确定基线或遇截断、二进制、不可解析的差异时明确失败，不能产生看似完整的空补丁。禁止任何写接口或自动改用网络后端。用临时 fixture 验证两条新增行能按原行号取回；核对缺失上传者与无效 SHA 的表现。只报告真实执行结果。

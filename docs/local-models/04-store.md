@@ -1,0 +1,3 @@
+只写 shadow_review/store.py。标准库 sqlite3，公开 open_db(path)->conn、claim(conn,snapshot)->(task_id,should_run)、finish(conn,task_id,route,result)->None、lock_human(conn,task_id,verdict)->None、compare(conn,task_id)->dict。以 OpenSpec 为准。部署为单个活动 CLI 写入者；绑定 SQL 参数，事务提交。
+claim 在模型请求前先持久化 pending；进程退出后重启可续做。终态重复调用返回同一 ID、should_run=False；同编号不同 SHA 或过时版本拒绝，新补丁取代旧版并保留历史。以 instance/project/change/patch_set 隔离，绑定 revision_sha、base_sha。finish 保存路由、证据、来源、CI 资格与技术意见，EXEMPT 的 verdict 为 null，拒绝旧任务迟到结果。
+lock_human 原子锁定该任务首份人工意见，拒绝覆盖；compare 锁前拒绝且不泄露，锁后给出同版双方意见及差异。新补丁不继承旧人工意见。错误收敛、无网络。使用临时库分别验证 pending 重启、终态去重、新旧版本冲突和锁定后比较；记录实测与退出码。

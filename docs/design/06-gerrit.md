@@ -1,0 +1,102 @@
+# 06　Gerrit 接入与合入控制
+
+[返回设计目录](README.md)
+
+**只看当前 Patch Set 的提交人决定免评审资格。** 每次新提交都从 Gerrit 重新读取身份。免评审跳过模型分析，仍遵守项目的强制合入条件。本章描述待实现的接口协议，内网实例的版本、权限和继承规则待联调确认。
+
+## 1. 接收事件并补齐遗漏
+
+用户提供的账号只在 `review-server` 的 Gerrit 适配器中使用。凭证通过运行环境注入，校验 TLS 证书和 SSH 主机密钥。支持令牌认证时使用 [Gerrit 认证 REST 入口](https://gerrit-review.googlesource.com/Documentation/rest-api.html#authentication)。下文省略站点根路径和认证前缀 `/a`。同步模块只读拉取，执行器只发预定义请求，Worker 和测试进程都拿不到凭证。禁止 Git 推送。
+
+1. 有 `Stream Events` 权限时，订阅 [SSH 事件流](https://gerrit-review.googlesource.com/Documentation/cmd-stream-events.html)。新版本、WIP 变化、评论、恢复、放弃、合入和目标分支更新都触发重读。事件仅用于定位变更，不采信事件附带的旧版本或票数。
+2. 启动、重连和收到 `dropped-output` 时立即补查。平时按项目定时做[分页查询](https://gerrit-review.googlesource.com/Documentation/rest-api-changes.html#list-changes)，以更新时间为水位，保留重叠窗口，按 `_more_changes` 翻页。完整批次入库后才推进水位。定期全量对账开放变更，并逐笔核对本地未终结任务，补齐已关闭、索引延迟和翻页变动。无 SSH 权限时单用轮询。
+3. 按实例、项目和 Change 编号串行处理。只为开放且 Ready 的当前版本调度评审。WIP 暂停派发和放行，合入或放弃后停止任务。接到旧事件时重读当前版本，禁止把现行任务回退到旧版本。
+
+## 2. 唯一身份字段与版本绑定
+
+读取 `GET /changes/{change}/detail`，按实例支持情况请求 `CURRENT_REVISION`、`DETAILED_ACCOUNTS`、`DETAILED_LABELS`、`SUBMIT_REQUIREMENTS` 和 `SUBMITTABLE`。对返回的 [RevisionInfo](https://gerrit-review.googlesource.com/Documentation/rest-api-changes.html#revision-info) 应用下列逻辑。
+
+```text
+sha         = change.current_revision
+patch       = change.revisions[sha]
+uploader_id = patch.uploader._account_id  （字段缺失时为未知）
+免评审       = uploader_id 是有效整数，且属于该实例本项目的免评审账号集合
+```
+
+身份判定只使用这个账号 ID。Change 所有者、Git 作者、提交者邮箱、消息中的姓名、执行器登录账号均不参与匹配。代上传时同样只用 Gerrit 返回的 `uploader`，不增加 `real_uploader` 校验。所以下例中的代上传也可能免评，需把该实例的代上传权限纳入上线审计。
+
+| 场景 | 当前上传账号 | 路径 |
+|---|---|---|
+| 他人发起的 Change，由本人上传最新版本 | 在名单内 | `EXEMPT`，跳过 AI |
+| 本人发起的 Change，由同事上传最新版本 | 不在名单内 | `STANDARD`，重新评审 |
+| Git 作者填写本人邮箱，上传账号是同事 | 不在名单内 | `STANDARD` |
+| 只拿到显示名或账号字段缺失 | 未知 | 不免评。回读仍未知时只做分析，转人工处理合入 |
+
+绑定 `review_task` 的项目、Change 编号、Patch Set 编号、完整 SHA 和目标分支基线。构建分支与 Gerrit 目标分支分开记录，需求编号仅供追溯。无法确认当前 SHA 时不得发任务或执行写操作。新版本创建新任务，旧任务转 `SUPERSEDED`，拒收旧结果，重新计算路径。免评名单变更也要使排队中的旧授权失效。
+
+## 3. 发布与合入时序
+
+下图展示允许写入的正式模式。**影子模式对两条路径都只记本地拟执行动作**，不评论、不指派、不投票、不合入。图中任一检查失败即停止后续放行步骤。
+
+```mermaid
+sequenceDiagram
+    participant G as Gerrit
+    participant S as 服务端
+    participant W as 评审 Worker
+    G-->>S: 事件通知或补查结果
+    S->>G: 重读当前版本和上传账号
+    alt 当前上传账号免评审
+        S->>S: 记录 EXEMPT，评审结论留空
+    else 普通提交
+        S->>W: 只读快照和评审任务
+        W-->>S: 结构化报告与证据
+        S->>S: 校验覆盖范围和结论
+        S->>G: 按 SHA 发布评论，必要时指派人工
+    end
+    opt 免评或普通 PASS 且具备放行资格
+        S->>G: 重读 SHA、分支、审批和合入集合
+        S->>S: 核验接管状态、开关与同版本 CI
+        opt 普通 PASS 且允许机器审批
+            S->>G: 按 SHA 投 AI-Review 赞成票
+        end
+        S->>G: 再次核验当前版本与合入条件
+        S->>G: 对指定 SHA 执行 Submit
+        S->>G: 回查实际合入结果
+    end
+```
+
+| 阶段 | 操作和退出条件 |
+|---|---|
+| 反馈 | `POST /changes/{change}/revisions/{sha}/review`。先核验版本和任务代次。按报告发布汇总及行评。已确认的阻断问题标为未解决，`HOLD` 不投负票。证据不足时 `ESCALATE`，通过 `POST /changes/{change}/reviewers` 按项目规则指派。评论本身不保证阻止有权限的人提交。 |
+| 放行前检查 | 自动合入开关有效、分支允许、无人接管或否决、没有待处理的重要人工意见、无冲突、当前版本及基线未变、必要 CI 与验证通过。未完成的 CI 先等待。基线变化时重新评估受影响范围并重新验证。普通路径另需完整低风险 `PASS`，高风险交人工。 |
+| 独立性 | 查询 [submitted_together](https://gerrit-review.googlesource.com/Documentation/rest-api-changes.html#submitted-together) 并指定 `o=NON_VISIBLE_CHANGES`。仅接受已证实不会带入其他变更的结果。单独提交可返回空列表。存在其他变更、不可见项或无法确定集合时转人工。禁止主动打开整组提交。 |
+| 投票 | 仅普通路径在满足上述条件后单独提交 `AI-Review +1`。禁止代投人工 `Code-Review` 或 CI 的 `Verified`。免评路径不生成假 `PASS`、不投 AI 票。若服务器仍要求他人审批，则等待人工处理。 |
+| 合入 | 再读当前状态，确认所有门槛和 Gerrit 可提交性。仅调用 [Submit Revision](https://gerrit-review.googlesource.com/Documentation/rest-api-changes.html#submit-revision) 的 `POST /changes/{change}/revisions/{sha}/submit`，禁止用 `current` 或只传 Change。遇到冲突重新读取，不能改投新版本。回查实际状态、获准合入的版本及关联提交，区分人工和机器人操作。 |
+
+机器投票需独立标签，限制授权范围，按 [Review Labels](https://gerrit-review.googlesource.com/Documentation/config-labels.html) 检查实际 `copyCondition`，确保任何新版本都不继承，含仅修改提交说明和 rebase。项目的[提交规则](https://gerrit-review.googlesource.com/Documentation/config-submit-requirements.html)必须保留 CI、人工否决及不可覆盖的上级要求。只有明确获准的项目、分支允许 AI 票替代相应人工审批。
+
+**两条路径的预检不同。** 普通路径投票前允许缺少的只有拟由本次 AI 票满足的那项审批，投票后再检查全部条件。免评审路径直接检查可提交性。若内网现行规则只有“人工通过或 AI 通过”两个入口，白名单本身不会让 Gerrit 接受提交。要实现无人值守直合，需要项目方在授权范围内明确认可当前上传账号的豁免，同时保留其他强制条件。做不到时等待人工，不能把整个分支改成免审批。
+
+**并发边界**　读状态、投票、提交是不同请求。进程内串行和再次读取都不能锁定 Gerrit 中的分支、关联集合或其他人的操作。旧票、人工接管、目标分支推进以及投票后进程崩溃都要在测试项目复现。用服务端规则、经验证的提交策略或受控合入入口保护必要条件。无法阻止过期授权或夹带其他变更时，该项目关闭自动投票和合入，保留已获授权的评审反馈。免评路径同样不得越过合入保护。
+
+## 4. 人工接管与故障恢复
+
+- 只接受授权用户在当前版本发布的独立指令行。以 Gerrit 消息 ID 去重，忽略引用、模型文本及自动化消息。`@ai-review status` 查询状态，`explain` 解释证据，`retry` 重做当前版本，`human` 立即停止后续自动投票和合入。后面三条均使用相同的 `@ai-review` 前缀。所有指令禁止直接执行合入。
+- 正式移交或接管时置 `review_change.human_lock=1` 并递增 `control_version`，使在途授权过期，取消待发放行动作，跨新版本保留。普通路径仍可提供评审意见。仅授权人员在后台明确解除后才能重新判断合入资格。已经发送的请求先回查，无法保证撤销在途提交。若已合入，记录事实并告警，不自动回退代码。
+- 切换接管、停用或证据失效时，仅在版本、账号、平台动作记录和票据来源均匹配时清除本系统的 AI 票，绝不覆盖人工票。无法安全清除时告警并冻结该项目自动放行。共用个人账号时，同一身份的动作可能无法区分，必须保留平台日志。
+- 所有外部写操作先提交 `review_action` 意图，再发请求。稳定操作键包含项目、Change、版本、动作和目标内容指纹，不包含重试次数。通过 [ReviewInput](https://gerrit-review.googlesource.com/Documentation/rest-api-changes.html#review-input) 的 `autogenerated:` 标签及可回查标记关联评论。相同未解决问题跨版本按规则、文件、符号及触发条件去重，行号漂移不足以判为新问题。
+- 超时或重启时，把未确认的 `SENDING` 操作转为 `UNKNOWN`。按动作回查消息和行评、评审人名单、本人对应标签票或合入状态。确认已执行则补记 `CONFIRMED`，确认未执行且授权仍有效才允许重试。仍不确定则暂停并人工核对。`review_event` 记录触发来源、操作账号、依据和核对结果，禁止记录令牌。
+
+## 5. 内网上线前逐项验证
+
+在隔离的测试项目执行，保存每项请求对应的版本、结果和审计记录。以下均为待验证条件。
+
+| 验证情景 | 验收标准 |
+|---|---|
+| 实例版本、认证、项目继承权限 | 查询范围和账号权限可确认。无事件权限能走轮询，不依赖管理员权限。 |
+| SSH 断线、重复事件、WIP 转 Ready | 补查恢复当前任务，同版本只派发一次，旧事件不回退。 |
+| 两人轮换上传、代上传、缺少账号 ID | 严格符合第 2 节，影子模式零写入，免评独立统计。 |
+| 评审中、投票后、提交前分别上传新版本 | 旧票不继承，旧结果不授权新代码，旧 SHA 提交不误合入新版。 |
+| 目标分支前移、隐藏依赖、同 Topic 变更并入 | 重新验证或停止放行，一次操作不能带入第二笔变更。 |
+| 人工接管、撤销授权、投票后进程崩溃 | 新版本保留接管，无遗留放行能力，故障恢复可核对。 |
+| 评论、投票、提交成功但响应丢失 | 重启后无重复外部效果，无法确认时转人工。 |
