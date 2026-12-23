@@ -1,0 +1,430 @@
+你是唯一负责本轮 shadow_review/gerrit.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/prompts/gerrit_guard.md ---
+仅修现有 shadow_review/gerrit.py，保留 class Gerrit(Wire) 和契约；不要改 wire.py，不复制传输层，严格使用 Wire._read(path, params=[(字符串,字符串),...]) 和 self.base。重点是下面已核对的错误：
+
+1. snapshot 第107行每个选项必须是独立 ('o',一个字符串)，Wire 禁止列表值。instance=self.base。_number、revision._number 必须是同号/正整数且非bool，不得默认为1。status 只认明确枚举，WIP 仅合法 bool，可省略默认为false。branch 非空字符串、current_revision 完整小写 SHA fullmatch、revisions[sha] 对象；失真阻止派单，不能伪造 NEW、空 SHA。uploader_id 仅取 rev.uploader._account_id；parent_sha 仅取 rev.commit.parents[0].commit（恰一父）。branch 接口需要 ref 精确为 refs/heads/{branch}，revision 为完整 SHA。关闭/WIP 允许只保留明确身份供对账，complete=false；Ready 缺基线不得放行。mergeable 读取原生严格布尔，detail 未提供可 GET revisions/{sha}/mergeable。
+2. 修第192–214行。从 /accounts/self 读取服务账号，绝不能用 uploader 替代。self_account_id 缺失禁确认票，ai_vote 只认对应账号精确整数分数。可信配置 approval_label 缺省 Code-Review 对应整数2（备选 AI-Review 对应1；其余拒绝）。permitted_labels 的原生字符串包含 "+2" 或 "+1"，不可漏掉加号。空身份或格式错 fail closed。明确原生可省略的 false 与未知类型分别处理，绝不把字符串 "false" 当 true；submittable/mergeable 仅 is True 代表真。
+3. 原生字段 submittability_expression_result.failing_atoms（不是 failed_atoms）。only_ai_missing 只允许唯一 UNSATISFIED 且完整 expression 和唯一失败原子均为同一简单正向 label:{精确标签}={所需分数}，或经原生标签 values 证实 MAX 恰等于所需分数；拒绝复合、带范围/身份/否定/附加条件和任何额外失败。禁止子串判断。未解决条数、否决、submit_requirements 缺失、类型错或未知都 blocked；不要默认为[]或0放行。Gerrit 明确原生 NOT_APPLICABLE 可按既定验证规则处理。submitted_together 的 changes 必须显式为列表且 non_visible_changes 为显式整数零，只有空或唯一且 project/正整数_number 等于本笔才独立；缺 changes 绝不能默认为空。
+4. 第315–375行必须产出 lines={文件:{新侧行号字符串:文本}}。原生 DiffInfo 为字典，取 content 列表交 source._parse_diff_content(content)，返回值已经是新行字典；另从各块 len(a)+len(b) 计增删总数。仅跳过 /COMMIT_MSG 和 /MERGE_LIST，配置/点文件/README 等一律覆盖；任何删除专有文件、空结果、二进制、截断、skip、未知块、坏元数据、列表格式错、缺单父、超过配置上限均 complete=false；不能把未知 DiffInfo 报成 0 行完整。真实文件路径均独立编码，保留删除行计数，即使只删除也不得漏报。校验行数不得误把单个无上下文文件静默跳过。
+5. changes() 目前分页错误、记录损坏、跨仓、重复页和最后页仍有 _more_changes 都静默返回半份结果；须抛受控异常。按实际记录数前进；尾项 _more_changes 仅合法布尔（省略=false）。越页数上限报错。不要返回不完整的开放变更集合。
+
+
+--- shadow_review/gerrit.py ---
+"""Gerrit REST client for shadow_review — read-only snapshot and pagination."""
+import re
+from urllib.parse import quote
+
+from .wire import Wire
+from .source import _parse_diff_content
+
+_SHA = re.compile(r'^[0-9a-f]{40}$')
+_CHANGE = re.compile(r'^[1-9][0-9]*$')
+_SKIP = frozenset({
+    '/COMMIT_MSG', '.gitignore', '.gitreview', '.gitattributes',
+    'README', 'README.md', 'LICENSE', 'COPYING',
+})
+
+
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _is_sha(v):
+    return isinstance(v, str) and bool(_SHA.match(v))
+
+
+def _is_pos_int(v):
+    return _is_int(v) and v > 0
+
+
+def _safe_url(url):
+    """Return URL with credentials stripped, or None if unsafe."""
+    if not isinstance(url, str):
+        return None
+    m = re.match(r'^(https?)://([^@]+)@(.+)$', url)
+    if m:
+        return f'{m.group(1)}://{m.group(3)}'
+    return url
+
+
+class Gerrit(Wire):
+    """Gerrit client: changes() pagination and snapshot(change) detail."""
+
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        self._label = cfg.get('approval_label', 'Code-Review')
+        self._label_val = 2 if self._label == 'Code-Review' else 1
+        self._reviewers = frozenset(cfg.get('reviewers', []))
+        self._max_files = cfg.get('max_files', 200)
+        self._max_lines = cfg.get('max_lines', 5000)
+
+    # ------------------------------------------------------------------
+    # changes() – paginated integer change list for cfg.project
+    # ------------------------------------------------------------------
+    def changes(self):
+        """Return list of integer change numbers for the configured project."""
+        result = []
+        seen = set()
+        start = 0
+        page_size = 100
+        max_pages = 50
+
+        for _ in range(max_pages):
+            params = [
+                ('q', f'project:{self.cfg["project"]} status:open'),
+                ('n', str(page_size)),
+                ('S', str(start)),
+            ]
+            try:
+                data = self._read('/changes/', params=params)
+            except Exception:
+                break
+
+            if not isinstance(data, list):
+                break
+
+            if not data:
+                break
+
+            new_count = 0
+            for item in data:
+                if not isinstance(item, dict):
+                    continue
+                num = item.get('_number')
+                if not _is_pos_int(num):
+                    continue
+                proj = item.get('project')
+                if proj != self.cfg['project']:
+                    continue
+                if num not in seen:
+                    seen.add(num)
+                    result.append(num)
+                    new_count += 1
+
+            more = data[-1].get('_more_changes', False) if isinstance(data[-1], dict) else False
+            start += len(data)
+            if not more or new_count == 0:
+                break
+
+        return result
+
+    # ------------------------------------------------------------------
+    # snapshot(change) – full detail snapshot for a single change
+    # ------------------------------------------------------------------
+    def snapshot(self, change):
+        """Build a snap dict for the given integer change number."""
+        if not _is_pos_int(change):
+            raise ValueError('change must be a positive integer')
+
+        opts = [
+            ('o', ['CURRENT_REVISION', 'CURRENT_COMMIT', 'DETAILED_ACCOUNTS',
+                   'DETAILED_LABELS', 'SUBMIT_REQUIREMENTS', 'SUBMITTABLE',
+                   'CURRENT_ACTIONS', 'MESSAGES']),
+        ]
+        detail = self._read(f'/changes/{change}/detail', params=opts)
+        if not isinstance(detail, dict):
+            raise ValueError('invalid detail response')
+
+        # Validate project
+        if detail.get('project') != self.cfg['project']:
+            raise ValueError('project mismatch')
+
+        # Validate change number
+        if detail.get('_number') != change:
+            raise ValueError('change number mismatch')
+
+        # Extract status
+        status = detail.get('status', 'NEW')
+        if status not in ('NEW', 'MERGED', 'ABANDONED'):
+            status = 'NEW'
+
+        # WIP flag
+        wip = bool(detail.get('work_in_progress', False))
+
+        # Branch
+        branch = detail.get('branch', '')
+
+        # Current revision info
+        current_rev_sha = detail.get('current_revision', '')
+        if not _is_sha(current_rev_sha):
+            current_rev_sha = ''
+
+        revisions = detail.get('revisions', {})
+        rev = revisions.get(current_rev_sha, {}) if isinstance(revisions, dict) else {}
+
+        # Uploader
+        uploader_id = None
+        commit = rev.get('commit', {})
+        if isinstance(commit, dict):
+            uploader_info = commit.get('uploader', {})
+            if isinstance(uploader_info, dict):
+                uid = uploader_info.get('_account_id')
+                if _is_pos_int(uid):
+                    uploader_id = uid
+
+        # Parent SHA
+        parents = commit.get('parents', []) if isinstance(commit, dict) else []
+        parent_sha = parents[0] if isinstance(parents, list) and len(parents) == 1 and _is_sha(parents[0]) else ''
+
+        # Base SHA from branch
+        base_sha = ''
+        if branch:
+            try:
+                br_data = self._read(
+                    f'/projects/{quote(self.cfg["project"], safe="")}/branches/{quote(branch, safe="")}'
+                )
+                if isinstance(br_data, dict):
+                    rev_val = br_data.get('revision', '')
+                    if _is_sha(rev_val):
+                        base_sha = rev_val
+            except Exception:
+                pass
+
+        # Revision number
+        rev_number = rev.get('_number')
+        if not _is_int(rev_number):
+            rev_number = 1
+
+        # Submittable
+        submittable = bool(detail.get('submittable', False))
+
+        # Mergeable
+        mergeable = bool(detail.get('mergeable', False))
+
+        # Labels analysis
+        labels = detail.get('labels', {})
+        can_vote = False
+        ai_vote = False
+        self_account_id = None
+        only_ai_missing = False
+
+        label_info = labels.get(self._label, {}) if isinstance(labels, dict) else {}
+        all_votes = label_info.get('all', []) if isinstance(label_info, dict) else []
+
+        # Determine self account
+        if uploader_id:
+            self_account_id = uploader_id
+
+        # Check if our vote exists
+        for vote in all_votes:
+            if not isinstance(vote, dict):
+                continue
+            vid = vote.get('_account_id')
+            val = vote.get('value')
+            if vid == self_account_id and _is_int(val) and val == self._label_val:
+                ai_vote = True
+                break
+
+        # Check permitted_labels for can_vote
+        permitted = detail.get('permitted_labels', {})
+        if isinstance(permitted, dict):
+            label_perms = permitted.get(self._label, [])
+            if isinstance(label_perms, list):
+                target_str = str(self._label_val)
+                if target_str in label_perms or self._label_val in label_perms:
+                    can_vote = True
+
+        # Submit requirements analysis
+        submit_reqs = detail.get('submit_requirements', [])
+        blocked = False
+        unresolved_count = 0
+
+        # Check unresolved comments
+        unresolved_count = detail.get('unresolved_comment_count', 0)
+        if not _is_int(unresolved_count):
+            unresolved_count = 0
+        if unresolved_count > 0:
+            blocked = True
+
+        # Check for human negative votes
+        for lbl_name, lbl_data in (labels.items() if isinstance(labels, dict) else []):
+            if not isinstance(lbl_data, dict):
+                continue
+            for vote in lbl_data.get('all', []):
+                if not isinstance(vote, dict):
+                    continue
+                val = vote.get('value')
+                if _is_int(val) and val < 0:
+                    blocked = True
+                    break
+
+        # Check submit requirements status
+        unsatisfied_reqs = []
+        satisfied_reqs = []
+        if isinstance(submit_reqs, list):
+            for req in submit_reqs:
+                if not isinstance(req, dict):
+                    continue
+                status_val = req.get('status', '')
+                if status_val == 'SATISFIED':
+                    satisfied_reqs.append(req)
+                elif status_val == 'UNSATISFIED':
+                    unsatisfied_reqs.append(req)
+                else:
+                    blocked = True
+
+        # Check only_ai_missing
+        if not blocked and len(unsatisfied_reqs) == 1:
+            req = unsatisfied_reqs[0]
+            expr_result = req.get('submittability_expression_result', {})
+            if isinstance(expr_result, dict):
+                expr = expr_result.get('expression', '')
+                failed_atoms = expr_result.get('failed_atoms', [])
+                if (isinstance(failed_atoms, list) and len(failed_atoms) == 1
+                        and isinstance(expr, str)):
+                    # Check if the expression maps to our configured label
+                    if self._label in expr:
+                        # Check the value matches
+                        if f'value:{self._label_val}' in expr or f'{self._label_val}' in expr:
+                            only_ai_missing = True
+
+        if unsatisfied_reqs and not only_ai_missing:
+            blocked = True
+
+        # Independent check via submitted_together
+        independent = False
+        submitted_numbers = []
+        try:
+            st_opts = [('o', 'NON_VISIBLE_CHANGES')]
+            st_data = self._read(f'/changes/{change}/submitted_together', params=st_opts)
+            if isinstance(st_data, dict):
+                vis_changes = st_data.get('changes', [])
+                non_vis = st_data.get('non_visible_changes', -1)
+                if isinstance(vis_changes, list) and _is_int(non_vis) and non_vis == 0:
+                    if len(vis_changes) == 0:
+                        independent = True
+                    elif len(vis_changes) == 1:
+                        vc = vis_changes[0]
+                        if (isinstance(vc, dict)
+                                and vc.get('project') == self.cfg['project']
+                                and vc.get('_number') == change):
+                            independent = True
+                    # Collect member numbers for audit
+                    for vc in vis_changes:
+                        if isinstance(vc, dict):
+                            n = vc.get('_number')
+                            if _is_pos_int(n):
+                                submitted_numbers.append(n)
+        except Exception:
+            pass
+
+        # can_submit from current actions
+        can_submit = False
+        actions = rev.get('actions', {}) if isinstance(rev, dict) else {}
+        if isinstance(actions, dict):
+            submit_action = actions.get('submit', {})
+            if isinstance(submit_action, dict):
+                if submit_action.get('enabled') is True:
+                    can_submit = True
+                elif submit_action.get('enabled') is False:
+                    can_submit = False
+                else:
+                    # No explicit enabled - check attestation
+                    if self.cfg.get('can_submit_attested') is True:
+                        can_submit = True
+
+        # Diff analysis
+        lines = []
+        changed_lines = 0
+        complete = True
+        errors = []
+
+        if status == 'NEW' and not wip and current_rev_sha:
+            try:
+                files_data = self._read(
+                    f'/changes/{change}/revisions/{current_rev_sha}/files'
+                )
+                if isinstance(files_data, dict):
+                    file_count = 0
+                    for fpath, fmeta in files_data.items():
+                        if fpath in _SKIP or fpath.startswith('.'):
+                            continue
+                        file_count += 1
+                        if file_count > self._max_files:
+                            complete = False
+                            errors.append('max_files exceeded')
+                            break
+                        if not isinstance(fmeta, dict):
+                            continue
+                        # Skip deletions-only
+                        if fmeta.get('status') == 'DELETED':
+                            continue
+                        # Get diff content
+                        try:
+                            diff_data = self._read(
+                                f'/changes/{change}/revisions/{current_rev_sha}/files/'
+                                f'{quote(fpath, safe="")}/diff'
+                            )
+                            if isinstance(diff_data, list):
+                                for chunk in diff_data:
+                                    if not isinstance(chunk, dict):
+                                        continue
+                                    content = chunk.get('content', '')
+                                    if not isinstance(content, str):
+                                        continue
+                                    parsed = _parse_diff_content(content)
+                                    if isinstance(parsed, list):
+                                        lines.extend(parsed)
+                                        adds = sum(1 for l in parsed if l.get('type') == 'add')
+                                        dels = sum(1 for l in parsed if l.get('type') == 'del')
+                                        changed_lines += adds + dels
+                                    elif isinstance(parsed, dict):
+                                        adds = parsed.get('adds', 0)
+                                        dels = parsed.get('dels', 0)
+                                        changed_lines += adds + dels
+                        except Exception:
+                            complete = False
+                            errors.append('diff read error')
+
+                    if changed_lines > self._max_lines:
+                        complete = False
+                        errors.append('max_lines exceeded')
+                    if file_count == 0:
+                        complete = False
+                        errors.append('empty file list')
+            except Exception:
+                complete = False
+                errors.append('files read error')
+        elif status in ('MERGED', 'ABANDONED') or wip:
+            # Read-only identity for closed/WIP changes
+            complete = False
+            errors.append('change not in reviewable state')
+
+        # Build snap
+        snap = {
+            'instance': self.cfg.get('instance', ''),
+            'project': self.cfg['project'],
+            'change': change,
+            'patch_set': rev_number,
+            'revision_sha': current_rev_sha,
+            'base_sha': base_sha,
+            'branch': branch,
+            'uploader_id': uploader_id,
+            'lines': lines,
+            'parent_sha': parent_sha,
+            'status': status,
+            'wip': wip,
+            'mergeable': mergeable,
+            'submittable': submittable,
+            'independent': independent,
+            'blocked': blocked,
+            'ai_vote': ai_vote,
+            'can_vote': can_vote,
+            'can_submit': can_submit,
+            'requirement_id': '',
+            'build_branch': '',
+            'changed_lines': changed_lines,
+            'complete': complete,
+            'messages': detail.get('messages', []),
+            'configured_label': self._label,
+            'self_account_id': self_account_id,
+            'only_ai_missing': only_ai_missing,
+            'submitted_numbers': submitted_numbers,
+            'errors': errors,
+        }
+
+        return snap
+
+按要求分段短替换，除特别要求的函数尽量精简，勿自行省略。
+最终仅输出一份严格合法 JSON 数组，每项仅两个字符串 before 和 after。before 必须精确匹配上面 shadow_review/gerrit.py 唯一连续原文，按顺序替换，字面换行用 JSON 转义，保留缩进。用短定位句避免大段重复，禁止省略号，禁止额外文字。

@@ -1,0 +1,6 @@
+只增量修 shadow_review/gerrit.py (d29ae974576a)，保留其它已正确行为。下列均是既有代码中的具体错误，各自找原片段替换。不要重写整个文件。
+
+• 171 行的 uploader_info 必须从 rev.get('uploader') 取，commit 下没有此字段；不再读 commit.uploader。466 行 instance 使用 Wire 已规范化的 self.base。完整 SHA 用 fullmatch；详情/同组编号、本人票 account_id 先验证正整数非布尔再比较。
+• 417–445 行原生响应是一个 JSON 对象。参考只读文档 docs/local-models/13-gerrit-wire.md 的第三个 JSON 原样输入；以它为例，应得到 changed_lines=5 和该文件新侧行 2、3、5。直接解析 diff_data["content"]（每块含 a/b/ab），对整个列表调用一次 source._parse_diff_content；每块 len(a或空)+len(b或空) 求和。不要期望外层 list、a_line_count/b_line_count 或每个块内有 content。文件清单使用 /files/；fmeta.binary/truncated/skip_diff、DiffInfo.binary 或标记/未知块、无可归属新行、仅删、空文件、越限都 complete=false；空/未知 base_sha 的 Ready 不得生成完整快照。目录 docs/local-models 中旧写作指令无效；不要改 source.py。
+• 328–339 行真正的 failing_atoms 是字符串列表。如 expression="label:Code-Review=MAX", failing_atoms=["label:Code-Review=MAX"], labels["Code-Review"]["values"] 的数值键最大为 "+2"，且只缺此项，only_ai_missing=true；同理支持 AI-Review +1、或原子明确给出目标分数。只认完整单个相同原子；复合表达式、缺分值范围证据的 MAX、其他失败项仍拒绝。删除读取 atom.expression/status 的非原生假设。未知/负数/非整数 unresolved_comment_count 不得归零；详细 labels 或其投票列表无法判定时 blocked=true。仅当 submit 动作完全缺失可用可信 can_submit_attested；已有 submit 项内 enabled 缺失或非 bool 时按不可用处理。
+• 不建新功能、不开网络、不改 Wire 或测试；危险门槛未知时保留人工处置。

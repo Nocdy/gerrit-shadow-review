@@ -1,0 +1,1 @@
+修 ledger.py 的 observe。相同身份 same 计算之后，如果 same 且 snap 是 WIP 或 ABANDONED，已有最新 job 状态（比如已批准或正在评审）不能继续当成活跃任务；在原事务中转换状态为 PAUSED 或 CLOSED，增加 version 并记录事件，重复不增量，恢复 Ready 时必须产生新代次。原先在 same 计算前直接返回 PAUSED/CLOSED 的两条判断要去掉，以免把另一补丁当作同一版。未确认意图仍优先对账。不能修改已合入事实。另在 _new_job 将所有新任务创建的配置模式和实例字段保留，严禁写秘钥。仅改必要处。

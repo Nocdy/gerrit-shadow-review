@@ -1,0 +1,1 @@
+仅修 model.py 的 review 在发送前校验敏感信息的两行。当前 _contains_sensitive(snapshot,[resolved_key,model_name]) 把正常模型名当成机密，反而没有检测凭证被误填进 model_name。检查真实模型名是否含 resolved_key，同时检查传给模型的原始输入键值是否含 resolved_key。任一命中均在构造 HTTP 请求前 raise GatewayError('invalid')。模型名出现在普通源码可正常评审。保持发包格式、单次调用、已解码响应的凭证检查和原有密钥优先级。

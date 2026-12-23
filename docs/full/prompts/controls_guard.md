@@ -1,0 +1,1 @@
+仅为 controls.py 输出小补丁。explain 在 job.mode 为 live 且存在非空结果时可执行，影子仍需先锁人工。retry 要求 self.latest(job["change"])["id"] == id 且不能在接管、PAUSED、CLOSED、SUPERSEDED、REQUEUE 时操作，不能在未确认意图时操作，保留原有拒绝条件。禁止在 live 对任务锁定影子人工结论，保持默认 shadow。

@@ -1,0 +1,27 @@
+你是唯一负责本轮 shadow_review/ledger.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/contract.md ---
+# 0.2 接口约定
+
+全部在 shadow_review 包内，以相对导入组织。纯 Python 3.12 标准库。每个受信 JSON 配置代表一个仓库，可运行多个隔离实例，仓库不共享数据库或凭据。函数无全局状态。时间均为 Unix 秒。写入和自动合入默认关闭。无模型可控的工具、命令或配置。
+
+## 数据
+cfg 字典固定字段 project(精确的 Gerrit 仓库名), gerrit_url(不含 /a), db(文件), model_url(完整 chat/completions), model_name, mode(shadow 或 live), writeback, auto_merge, server_guard(管理员已验证服务端原子约束), allow_branches, deny_branches, exempt_ids(整数列表), reviewers(账号字符串列表), ci_dir(每版独立证据文件目录), poll_seconds, max_files, max_lines, risk_patterns, deadline_seconds, max_calls, max_tokens, max_retries, verify_type(ci/vm/docker)。密钥不在 cfg 中。Gerrit 账号和令牌从 REVIEW_GERRIT_USERNAME / REVIEW_GERRIT_TOKEN 读取。HTTP 仅限 loopback 仿真，其余必须 HTTPS。
+snap 字典沿用旧 source.load_fixture 的字段 instance,project,change(int),patch_set(int),revision_sha,base_sha(目标分支 HEAD),branch,uploader_id,lines，新增 parent_sha(补丁父提交), status(NEW/MERGED/ABANDONED), wip(bool), mergeable(bool), submittable(bool), independent(bool), blocked(bool,含人工否决和未处理意见), ai_vote(bool), can_vote(bool), can_submit(bool), requirement_id, build_branch, changed_lines(int), complete(bool)。当前 Ready 才取 diff，空白、删除、截断或不能覆盖的改动强制人工。只信 Gerrit 原始字段。禁止从提交消息授权。
+job 是 SQLite 中 JSON 字典，id 是 str，按实例项目 Change+Patch Set+SHA+基线+generation 绑定，另有 change, project, patch_set, revision_sha, base_sha, branch, uploader_id, generation(int), route(STANDARD/EXEMPT), state, created, updated, deadline, retry_at, attempts, version(int), checks(dict), result(dict), human(初始为 None，后为 PASS/HOLD/ESCALATE), taken(bool), policy_version(int), requirement_id, build_branch。result 字段 verdict(PASS/HOLD/ESCALATE 或 None), risk(LOW/HIGH), findings(旧 policy.decide 形状), reasons(字符串列表), ci_ok(bool), would_submit(bool)。状态 PENDING/REVIEWING/WAITING_MODEL/RETRYING/WAITING_CI/SHADOW_DONE/HOLD/HUMAN_REVIEW/APPROVED/MERGING/MERGED/UNKNOWN/SUPERSEDED/CLOSED/PAUSED。只保存脱敏检查点，不保存完整补丁、密钥或模型原文。
+## 模块边界
+ledger.Ledger(path) 的 get(id) 返回 job 或 None，list_jobs() 返回 job 列表，events(id) 返回审计列表，policy() 返回覆盖配置 dict（始终含 policy_version 初始 1），taken(change) 返回 bool，current(id) 返回最新代次且未接管且策略未变 bool。control(id,action,version,request_id,actor,reason) 动作 takeover/release/retry/explain/PASS/HOLD/ESCALATE，乐观锁及请求去重，返回字典。configure(changes,version,actor) 只允许更新 auto_merge 与 writeback 布尔值并返回新版配置，绝不可改变部署时的权限上限。冲突 ValueError。intent(id,key) 原子登记唯一动作，返回是否首次，receipt(id,key,status) 写回 ACK/UNKNOWN，action_status(id,key) 返回状态字符串或 None。各方法独立短事务，数据库文件单调度者。
+gerrit.Gerrit(cfg).changes() 分页返回整数列表，.snapshot(change) 返回 snap，.post(path,body) 受限 POST 返回解析后结果，.get(path) 受限 GET。路径以 /changes/ 开始。actions.execute(cfg,db,client,job,snap) 返回 state 字符串，无权直接存 job，使用上面台账接口保护动作。正式且有效开关下才能写；cfg 在每次调用前已叠加策略，临写再次 db.current 和读远端。无独立性/未知权限/身份/服务器保护一律拒绝提交。UNKNOWN 仅回读。
+analysis.assess(cfg,snap,checks,api_key=None) 更新可序列化 checks 字典（成功单元、累计调用、token预算等），返回带 verdict,risk,findings,reasons 的 result，无 CI 职责。只对 STANDARD 调用。暂时错误抛 model.GatewayError，调度器持久化 checks 并退避。verify.verify(cfg,snap) 返回 {ok:bool,pending:bool,reason:str}，必须核对 revision_sha、base_sha、全部必跑项。可选 VM/Docker 验证只在可信隔离执行器中运行固定配置，禁止 shell 或任意参数。
+console.serve(cfg,db,host,port) 阻塞运行。固定单仓库实例，REVIEW_ADMIN_TOKEN 和 REVIEW_VIEWER_TOKEN 分权，HTTP 仅 loopback；每次从 db 取数据，不读取私有凭据或远端。views.PAGE 为独立 HTML 字符串，约定 API 由 console 和 views 两份提示词保持一致。敏感信息、接管、盲评按设计保护。
+service.py 负责配置、轮询、事件、队列、重试、协调执行，入口 python3 -m shadow_review.service；旧 CLI 原样可用并支持模型鉴权。
+
+
+--- docs/full/prompts/ledger.md ---
+实现 shadow_review/ledger.py，仅一个 Ledger 类。必须包括 contract.md 全部 Ledger 方法，额外方法如下，全仓仅一个项目。使用 json、sqlite3、threading.RLock、time、uuid。单进程服务多线程，每实例一条 check_same_thread=False 持久连接，WAL、busy_timeout、全部写 BEGIN IMMEDIATE 短事务并自动回滚；只使用带 gr_ 前缀的表，创建结构和版本检查；旧 tasks 表不改。不可嵌套 BEGIN，不可使用 pickle。JSON 任务快照、追加事件、控制锁、持久动作意图与回执、请求去重、全局模型冷却分离。list_jobs 返回新到旧。control 的 reason 只记固定动作和 actor 不保存自由文。db.close()。
+db.observe(snap,route,cfg) 在一次事务返回新或已有 job，初始 generation=1, version=1, mode, created, updated, retry_at=0, attempts=0, deadline=now+deadline_seconds, policy_version=policy()['policy_version']，以 contract 字段为准，另存 instance,parent_sha,mode。不得保存 lines。新版本或同版本基线变化、route、uploader 或配置变化（cfg['config_id'] 部署摘要或 policy_version/模式）使旧任务 SUPERSEDED，新 job 用不同 id、generation递增，只有一条最新。过期 patch_set 和同 patch_set 不同 revision_sha 拒绝。WIP/ABANDONED 记 PAUSED/CLOSED，恢复后重新调度。MERGED 若已获授权且原状态 UNKNOWN/MERGING 则留给执行器对账，不得因合入后基线移动重新创建任务；其余已关闭记录为 CLOSED。已存在的未决远端动作或 UNKNOWN 禁止重建重试导致重复外部动作。
+db.save(job) 接收从上一步读取并更新的 job，原子 CAS，要求相同 version、id、generation、policy_version、当前任务；冲突抛 ValueError。成功 version 加一并返回更新后字典，进度/结果写入，状态变化留事件。冷却 db.cooldown(until=None) 可选参数以最大值更新，返回 float 到期时刻。服务单调度进程，过期版本回传必须拒绝。
+policy() 初始只含 policy_version=1，未设置开关沿用部署默认；configure 不得接受非布尔和未知键。control 校验期望 version、动作、原因和去重请求，重复完全相同返回原结果，复用 request_id 带不同操作则拒绝。人工意见只能第一次锁定，explain 须已锁。takeover/ release 以 Change 跨版持久，release 或 retry 使新一轮调度，旧记录保留。taken 时普通分析仍可执行，current(id) 必须 false。intent 需核对 current、单动作 key；action_status 约定无记录 None、INTENT、ACK、UNKNOWN；receipt 禁止降级 ACK；已发送标记不可删除。events 返回仅时间、事件枚举等安全元数据。严控长度，保持 250 行内。
+
+
+最终仅输出一个 python 围栏，内容是 shadow_review/ledger.py 的完整 Python 源文件，无多余文字。严禁省略实现，保持精简，务必在 4100 输出 token 内完成。文件会由外部执行器逐字保存并验收。

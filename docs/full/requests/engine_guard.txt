@@ -1,0 +1,195 @@
+你是唯一负责本轮 shadow_review/engine.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/prompts/engine_guard.md ---
+请用 8–12 处短补丁修复当前 engine.py，严禁重写整文件。
+1. 开头校验 change 类型恰为 int 且 >0 与 snap['change'] 相等。uploader type 恰为 int，bool 不行。UNKNOWN/MERGING 先设置新 state 再 db.save；只有 live 非内存可以交 actions 对账，禁止再发 POST。
+2. 用 job 已存 deadline 填 checks，不得 time.time 加预算反复延长。过期 shadow 必须 SHADOW_DONE + fallback，live 人工。先检查 cooldown/retry_at，429 起算用捕获异常时的新 time.time。WAITING_CI 等待期间复用已存 result，重启不调模型。首次进入 assess 先保存状态 REVIEWING 和 checks，回调复用已有的 CAS。
+3. verify 返回 ok 必须 is True，放入 result.ci_ok；在 actions.eligible 调用前把 result 放入 job['result']；would_submit 还要求 db.current(jid) 且未过期。已过期不能 WAITING_CI。
+4. 去掉 HOLD / ESCALATE 直接 return 的错误分支！正式 live + writeback + 文件库下二者也必须交 actions.execute 才能发布行评或指派人工。所有影子（含缺省和关闭回写）只保存 SHADOW_DONE。执行 actions 之前 db.save 持久化当前 result/检查点并更新本地 job 的版本，不能丢失 version。HUMAN_REVIEW 自动接管逻辑移到 execute 和 save 之后执行并返回 db.get(jid)，调用 control 传足够长的稳定 request_id。taken 时不保存过时代次。
+5. 所有 scope 值使用现有字典，勿引入新依赖或未实现函数，保留异常语义。
+
+
+--- shadow_review/engine.py ---
+"""Engine – single-shot review orchestration for shadow_review."""
+import random
+import time
+
+from . import analysis, verify, actions
+from .model import GatewayError
+
+
+def process(cfg, db, client, change, api_key=None):
+    """Process a single change through the review pipeline.
+
+    Returns the job dict (possibly updated).  Never loops or sleeps.
+    """
+    # ── 1. Snapshot ──────────────────────────────────────────────
+    snap = client.snapshot(change)
+    if snap is None:
+        raise ValueError(f"snapshot unavailable for change {change}")
+    if snap.get("project") != cfg["project"]:
+        raise ValueError("project mismatch")
+    if not isinstance(change, int):
+        raise ValueError("change must be int")
+
+    # ── 2. Route ─────────────────────────────────────────────────
+    uploader = snap.get("uploader_id")
+    route = "EXEMPT" if (
+        isinstance(uploader, int) and uploader > 0
+        and uploader in cfg.get("exempt_ids", [])
+    ) else "STANDARD"
+
+    # ── 3. Observe / create job ──────────────────────────────────
+    job = db.observe(snap, route, cfg)
+    jid = job["id"]
+
+    # ── 4. Terminal / non-actionable states ──────────────────────
+    terminal = {
+        "PAUSED", "CLOSED", "SUPERSEDED", "SHADOW_DONE",
+        "APPROVED", "HOLD", "HUMAN_REVIEW", "MERGED",
+    }
+    if job["state"] in terminal or snap.get("wip"):
+        return job
+
+    # ── 5. UNKNOWN / MERGING – reconcile only ────────────────────
+    if job["state"] in ("UNKNOWN", "MERGING"):
+        new_state = actions.execute(cfg, db, client, job, snap)
+        job = db.save(job)
+        job["state"] = new_state
+        return job
+
+    # ── 6. Effective policy (deploy cap ∩ db policy) ─────────────
+    pol = db.policy()
+    pv = pol.get("policy_version", 1)
+    eff = dict(cfg)
+    eff["auto_merge"] = cfg.get("auto_merge", False) and pol.get("auto_merge", True)
+    eff["writeback"] = cfg.get("writeback", False) and pol.get("writeback", True)
+    eff["policy_version"] = pv
+
+    # ── 7. Checks with CAS-safe save callback ────────────────────
+    checks = job.get("checks") or {}
+    checks["deadline"] = time.time() + eff.get("deadline_seconds", 300)
+
+    def _save_checks(cks):
+        nonlocal job, checks
+        checks = cks
+        job["checks"] = cks
+        job = db.save(job)
+
+    eff["_save_checks"] = _save_checks
+
+    # ── 8. Deadline guard ────────────────────────────────────────
+    now = time.time()
+    if now >= checks["deadline"]:
+        result = analysis.fallback(eff, snap, checks, "deadline")
+        job["result"] = result
+        job["state"] = "HOLD"
+        job = db.save(job)
+        return job
+
+    # ── 9. Model assessment (STANDARD only) ──────────────────────
+    if route == "STANDARD":
+        cooldown_until = db.cooldown()
+        if cooldown_until and now < cooldown_until:
+            job["state"] = "WAITING_MODEL"
+            job = db.save(job)
+            return job
+        if job.get("retry_at") and now < job["retry_at"]:
+            job["state"] = "RETRYING"
+            job = db.save(job)
+            return job
+
+        try:
+            result = analysis.assess(eff, snap, checks, api_key=api_key)
+        except GatewayError as exc:
+            kind = getattr(exc, "kind", None)
+            if kind in ("rate", "temporary"):
+                attempts = job.get("attempts", 0) + 1
+                job["attempts"] = attempts
+                retry_after = getattr(exc, "retry_after", 0) or 0
+                interval = max(
+                    retry_after,
+                    min(300, 10 * 2 ** (attempts - 1) + random.uniform(0, 2)),
+                )
+                if kind == "rate":
+                    db.cooldown(until=now + interval)
+                if attempts <= eff.get("max_retries", 3) and (now + interval) < checks["deadline"]:
+                    job["retry_at"] = now + interval
+                    job["checks"] = checks
+                    job["state"] = "WAITING_MODEL" if kind == "rate" else "RETRYING"
+                    job = db.save(job)
+                    return job
+                # exhausted retries or past deadline
+                result = analysis.fallback(eff, snap, checks, kind)
+            else:
+                result = analysis.fallback(eff, snap, checks, "unrecoverable")
+        else:
+            job["checks"] = checks
+    else:
+        # EXEMPT – skip model
+        result = {"verdict": None, "risk": "LOW", "findings": [], "reasons": []}
+
+    # ── 10. Post-model deadline check ────────────────────────────
+    if time.time() >= checks["deadline"]:
+        result = analysis.fallback(eff, snap, checks, "deadline")
+
+    # ── 11. Verify ───────────────────────────────────────────────
+    v = verify.verify(eff, snap)
+    result["ci_ok"] = v.get("ok", False)
+
+    # ── 12. Eligibility ──────────────────────────────────────────
+    result["would_submit"] = actions.eligible(eff, job, snap)
+
+    # ── 13. Persist result ───────────────────────────────────────
+    job["result"] = result
+    job["checks"] = checks
+
+    # ── 14. CI pending gate ──────────────────────────────────────
+    if v.get("pending") and result.get("verdict") in (None, "PASS"):
+        job["state"] = "WAITING_CI"
+        job = db.save(job)
+        return job
+
+    # ── 15. Shadow mode ──────────────────────────────────────────
+    if eff.get("mode") == "shadow":
+        job["state"] = "SHADOW_DONE"
+        job = db.save(job)
+        return job
+
+    # ── 16. HOLD / ESCALATE – no vote, no merge ──────────────────
+    if result.get("verdict") in ("HOLD", "ESCALATE"):
+        job["state"] = "HOLD"
+        job = db.save(job)
+        return job
+
+    # ── 17. Live – execute actions ───────────────────────────────
+    if not eff.get("writeback"):
+        job["state"] = "SHADOW_DONE"
+        job = db.save(job)
+        return job
+
+    if db.taken(snap.get("change", change)):
+        job["state"] = "HUMAN_REVIEW"
+        job = db.save(job)
+        return job
+
+    if not db.current(jid):
+        job["state"] = "HUMAN_REVIEW"
+        job = db.save(job)
+        return job
+
+    # Auto-takeover for HUMAN_REVIEW if not already taken
+    if job["state"] == "HUMAN_REVIEW" and not db.taken(snap.get("change", change)):
+        try:
+            db.control(jid, "takeover", job.get("version", 1),
+                       f"auto-{jid}", "engine", "auto takeover")
+        except ValueError:
+            pass
+
+    new_state = actions.execute(eff, db, client, job, snap)
+    job["state"] = new_state
+    job = db.save(job)
+    return job
+
+
+最终仅输出一份严格合法 JSON 数组，每项仅两个字符串 before 和 after。before 必须精确匹配上面 shadow_review/engine.py 唯一连续原文，按顺序替换，字面换行用 JSON 转义，保留缩进。用短定位句避免大段重复，禁止省略号，禁止额外文字。

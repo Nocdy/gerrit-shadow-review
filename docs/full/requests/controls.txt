@@ -1,0 +1,26 @@
+你是唯一负责本轮 shadow_review/controls.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/contract.md ---
+# 0.2 接口约定
+
+全部在 shadow_review 包内，以相对导入组织。纯 Python 3.12 标准库。每个受信 JSON 配置代表一个仓库，可运行多个隔离实例，仓库不共享数据库或凭据。函数无全局状态。时间均为 Unix 秒。写入和自动合入默认关闭。无模型可控的工具、命令或配置。
+
+## 数据
+cfg 字典固定字段 project(精确的 Gerrit 仓库名), gerrit_url(不含 /a), db(文件), model_url(完整 chat/completions), model_name, mode(shadow 或 live), writeback, auto_merge, server_guard(管理员已验证服务端原子约束), allow_branches, deny_branches, exempt_ids(整数列表), reviewers(账号字符串列表), ci_dir(每版独立证据文件目录), poll_seconds, max_files, max_lines, risk_patterns, deadline_seconds, max_calls, max_tokens, max_retries, verify_type(ci/vm/docker)。密钥不在 cfg 中。Gerrit 账号和令牌从 REVIEW_GERRIT_USERNAME / REVIEW_GERRIT_TOKEN 读取。HTTP 仅限 loopback 仿真，其余必须 HTTPS。
+snap 字典沿用旧 source.load_fixture 的字段 instance,project,change(int),patch_set(int),revision_sha,base_sha(目标分支 HEAD),branch,uploader_id,lines，新增 parent_sha(补丁父提交), status(NEW/MERGED/ABANDONED), wip(bool), mergeable(bool), submittable(bool), independent(bool), blocked(bool,含人工否决和未处理意见), ai_vote(bool), can_vote(bool), can_submit(bool), requirement_id, build_branch, changed_lines(int), complete(bool)。当前 Ready 才取 diff，空白、删除、截断或不能覆盖的改动强制人工。只信 Gerrit 原始字段。禁止从提交消息授权。
+job 是 SQLite 中 JSON 字典，id 是 str，按实例项目 Change+Patch Set+SHA+基线+generation 绑定，另有 change, project, patch_set, revision_sha, base_sha, branch, uploader_id, generation(int), route(STANDARD/EXEMPT), state, created, updated, deadline, retry_at, attempts, version(int), checks(dict), result(dict), human(初始为 None，后为 PASS/HOLD/ESCALATE), taken(bool), policy_version(int), requirement_id, build_branch。result 字段 verdict(PASS/HOLD/ESCALATE 或 None), risk(LOW/HIGH), findings(旧 policy.decide 形状), reasons(字符串列表), ci_ok(bool), would_submit(bool)。状态 PENDING/REVIEWING/WAITING_MODEL/RETRYING/WAITING_CI/SHADOW_DONE/HOLD/HUMAN_REVIEW/APPROVED/MERGING/MERGED/UNKNOWN/SUPERSEDED/CLOSED/PAUSED。只保存脱敏检查点，不保存完整补丁、密钥或模型原文。
+## 模块边界
+ledger.Ledger(path) 的 get(id) 返回 job 或 None，list_jobs() 返回 job 列表，events(id) 返回审计列表，policy() 返回覆盖配置 dict（始终含 policy_version 初始 1），taken(change) 返回 bool，current(id) 返回最新代次且未接管且策略未变 bool。control(id,action,version,request_id,actor,reason) 动作 takeover/release/retry/explain/PASS/HOLD/ESCALATE，乐观锁及请求去重，返回字典。configure(changes,version,actor) 只允许更新 auto_merge 与 writeback 布尔值并返回新版配置，绝不可改变部署时的权限上限。冲突 ValueError。intent(id,key) 原子登记唯一动作，返回是否首次，receipt(id,key,status) 写回 ACK/UNKNOWN，action_status(id,key) 返回状态字符串或 None。各方法独立短事务，数据库文件单调度者。
+gerrit.Gerrit(cfg).changes() 分页返回整数列表，.snapshot(change) 返回 snap，.post(path,body) 受限 POST 返回解析后结果，.get(path) 受限 GET。路径以 /changes/ 开始。actions.execute(cfg,db,client,job,snap) 返回 state 字符串，无权直接存 job，使用上面台账接口保护动作。正式且有效开关下才能写；cfg 在每次调用前已叠加策略，临写再次 db.current 和读远端。无独立性/未知权限/身份/服务器保护一律拒绝提交。UNKNOWN 仅回读。
+analysis.assess(cfg,snap,checks,api_key=None) 更新可序列化 checks 字典（成功单元、累计调用、token预算等），返回带 verdict,risk,findings,reasons 的 result，无 CI 职责。只对 STANDARD 调用。暂时错误抛 model.GatewayError，调度器持久化 checks 并退避。verify.verify(cfg,snap) 返回 {ok:bool,pending:bool,reason:str}，必须核对 revision_sha、base_sha、全部必跑项。可选 VM/Docker 验证只在可信隔离执行器中运行固定配置，禁止 shell 或任意参数。
+console.serve(cfg,db,host,port) 阻塞运行。固定单仓库实例，REVIEW_ADMIN_TOKEN 和 REVIEW_VIEWER_TOKEN 分权，HTTP 仅 loopback；每次从 db 取数据，不读取私有凭据或远端。views.PAGE 为独立 HTML 字符串，约定 API 由 console 和 views 两份提示词保持一致。敏感信息、接管、盲评按设计保护。
+service.py 负责配置、轮询、事件、队列、重试、协调执行，入口 python3 -m shadow_review.service；旧 CLI 原样可用并支持模型鉴权。
+
+
+--- docs/full/prompts/controls.md ---
+生成 shadow_review/controls.py，定义独立 mixin Controls，只需实现 control 与 configure。Ledger 继承本类，不导入 Ledger。下列数据库助手由其提供：with self.tx(): 是唯一写事务，内部可调用 self.get(id)、self.taken(change)、self.policy()、self.latest(change) 返回最新job、self.meta(key,default=None) 读 JSON，self.put_meta(key,value) 原子写 JSON，self.write(job,kind) 更新完整 job 和追加事件，不改版本，self.conn 是 sqlite3.Connection。任务 JSON 见契约。
+control(id,action,version,request_id,actor,reason) 强类型校验非空短字符串及正整数版本排除 bool。仅允许 takeover release retry explain PASS HOLD ESCALATE。事务中先对 request_id 去重，meta 'req:'+request_id 存请求摘要和脱敏结果，完整请求完全一致返回原回执，同ID不同参数抛 ValueError，禁止存 reason 原文。版本冲突抛 ValueError。PASS HOLD ESCALATE 仅当 human is None 且已完成技术分析或 EXEMPT，首次锁定，允许旧版查历史，重复锁定不可改；explain 仅已锁定。其余控制只作用最新 job。takeover 在 meta 'taken:<change>' 和 job.taken 上都设 true。retry 不解除锁，release 才可解除，二者设置最新 state=REQUEUE 让下一轮 observe 生成新代次保留历史，拒绝重试 UNKNOWN、MERGING、MERGED 和未决写；有未决写的依据为 self.conn 中 gr_intents(jid,k,status) 存在该 jid status 不是 ACK。所有动作更新 version、updated，并 self.write(job,kind)，kind 限固定动作名，返回含 ok:true 的安全字典。
+configure(changes,version,actor) 同一事务严格检查旧策略版本，仅接收 auto_merge/writeback 一项或两项真布尔，不授予部署配置以外权限（部署上限由服务和 API 做第二重防护），合并到 self.policy()，policy_version+1 后 self.put_meta('policy',合并后的字典)，返回该字典。未知字段、类型错或任何冲突抛 ValueError，绝不吞异常。保持精简。
+
+
+最终仅输出一个 python 围栏，内容是 shadow_review/controls.py 的完整 Python 源文件，无多余文字。严禁省略实现，保持精简，务必在 4100 输出 token 内完成。文件会由外部执行器逐字保存并验收。

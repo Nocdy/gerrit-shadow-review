@@ -1,3 +1,11 @@
+# Gerrit 评审服务 0.2.0
+
+**当前交付**　[内网升级任务卡](docs/full/INTRANET.md) · [服务配置与启动](docs/full/README.md) · [Code-Review +2 现场验收](docs/full/GERRIT.md) · [离线测试记录](docs/full/ACCEPTANCE.md)
+
+新版保留原影子命令，另提供 `python3 -m shadow_review.service`。默认不写 Gerrit。完整包包含源码，文档包只用于内网增量开发。下文是 0.1 影子版的历史说明，仅适用于旧命令和当时的验收范围。
+
+---
+
 # Gerrit Shadow Review
 
 先看[内网交接手册](START-HERE.md)和[最终验收记录](docs/verification/final.md)。

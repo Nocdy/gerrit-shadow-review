@@ -1,0 +1,1 @@
+仅修一个条件：_check_review 的 “Tag cannot be combined with comments or reviewers” 逻辑错误。tag 是原创反馈的追踪标识，允许与 comments 和 reviewers 同发。正确规则为当存在 "labels" 字段时，整个 body 的键集合只能是 {"labels"}，拒绝混入评论、消息、tag 和指派。保留对 tag 正则、评论、指派、审核 label 的分别验证。不要扩大其余权限，不得改其它代码。

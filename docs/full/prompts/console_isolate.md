@@ -1,0 +1,1 @@
+修测试隔离缺陷，不改变或绕过任何断言。当前共享 setUpClass 的管理员锁定操作污染后续 blind 测试。改为每次 setUp(self)/tearDown(self)，为了最小补丁在每个方法体第一行用 cls = self 保留原方法体其余写法。server 关闭前 shutdown，之后 server_close，join，db.close；使用 tempfile.TemporaryDirectory 并清理。环境变量用 patch.dict 开始结束而非覆盖泄漏到下一项。策略测试中管理员 PUT 的 JSON 必须带合法的 version=body['policy_version']、writeback=True 和 auto_merge=False，验证越权拒绝，不能因为缺 version 而误通过。保持真实回环请求。

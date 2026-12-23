@@ -1,0 +1,23 @@
+你是唯一负责本轮 pyproject.toml 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/prompts/package.md ---
+仅将 pyproject.toml 的 project.version 改为 0.2.0，description 改为 Gerrit shadow and gated code review service。保留其余配置。
+
+
+--- pyproject.toml ---
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gerrit-shadow-review"
+version = "0.1.0"
+description = "Shadow review tool for Gerrit"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["shadow_review*"]
+
+
+最终仅输出一份严格合法 JSON 数组，每项仅两个字符串 before 和 after。before 必须精确匹配上面 pyproject.toml 唯一连续原文，按顺序替换，字面换行用 JSON 转义，保留缩进。用短定位句避免大段重复，禁止省略号，禁止额外文字。

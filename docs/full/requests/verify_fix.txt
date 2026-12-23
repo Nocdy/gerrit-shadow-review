@@ -1,0 +1,253 @@
+你是唯一负责本轮 shadow_review/verify.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/prompts/verify_fix.md ---
+真实阻断故障。1. _reject 是 object_pairs_hook 接收一个对象全部键值对，逐个构建字典，仅碰到相同键重复时才抛异常，否则返回完整字典包括空对象。当前所有成功 JSON 都被拒绝。2. _checks_ok 中 failed 和 skipped 必须 type 是 int 且恰好0，不允许 0.0 或 False；SHA 用 fullmatch。校验时间戳及TTL有限且非 bool。3. 读取 CI 不可 stat 后再裸 open，改为 os.open 严格只读、无跟随、非阻塞，再 fstat 仅普通文件，with 关闭，限制 1MiB 字节。4. _call_executor 的 urlopen 会走隐式代理并泄漏 Bearer 至重定向；自定义禁止重定向的 HTTPRedirectHandler，使用带空代理和默认 TLS 的 opener，拒跳转且及时关闭响应。URL 校验失败和 401/403 永远 terminal，http 限 ipaddress 真回环或 localhost，Token 需可见 ASCII。5. _verify 读成功证据时注意 _read_ci/_call_executor 成功第一项是 ev 字典；必须传给 _evidence_ok；pending 任何时候都不能 ok。精简改动，保留原接口。
+
+
+--- shadow_review/verify.py ---
+"""shadow_review/verify.py — verify(cfg, snap) -> {ok, pending, reason}."""
+import hashlib
+import json
+import math
+import os
+import re
+import ssl
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+_SHA = re.compile(r'^[0-9a-f]{40}$')
+_MAX_CI = 1048576
+_TTL = 3600
+_TIMEOUT = 30
+
+
+def _reject(pairs):
+    raise ValueError('duplicate keys')
+
+
+def _no_nan(x):
+    raise ValueError('NaN/Inf')
+
+
+def _pos_int(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v > 0
+
+
+def _sha_ok(v):
+    return isinstance(v, str) and bool(_SHA.match(v))
+
+
+def _checks_ok(chk, req):
+    if not isinstance(chk, dict):
+        return False
+    for name in req:
+        c = chk.get(name)
+        if not isinstance(c, dict):
+            return False
+        if c.get('status') != 'SUCCESS':
+            return False
+        if not _pos_int(c.get('run')):
+            return False
+        if c.get('failed') != 0 or c.get('skipped') != 0:
+            return False
+    return True
+
+
+def _evidence_ok(ev, cfg, snap, profile, req):
+    if not isinstance(ev, dict):
+        return False, 'INVALID_EVIDENCE'
+    if ev.get('project') != cfg['project']:
+        return False, 'PROJECT_MISMATCH'
+    if ev.get('revision_sha') != snap['revision_sha']:
+        return False, 'REVISION_MISMATCH'
+    if ev.get('base_sha') != snap['base_sha']:
+        return False, 'BASE_MISMATCH'
+    if ev.get('profile') != profile:
+        return False, 'PROFILE_MISMATCH'
+    st = ev.get('status')
+    if st in ('PENDING', 'RUNNING'):
+        return True, 'PENDING'
+    if st != 'SUCCESS':
+        return False, 'NOT_SUCCESS'
+    if 'required_passed' in ev or 'SUCCESS' == st and 'checks' not in ev:
+        return False, 'LEGACY_EVIDENCE'
+    ca = ev.get('completed_at')
+    if not isinstance(ca, (int, float)) or isinstance(ca, bool):
+        return False, 'NO_COMPLETED_AT'
+    if not math.isfinite(ca):
+        return False, 'BAD_COMPLETED_AT'
+    now = time.time()
+    ttl = cfg.get('evidence_ttl_seconds', _TTL)
+    if not isinstance(ttl, (int, float)) or isinstance(ttl, bool) or ttl <= 0 or not math.isfinite(ttl):
+        return False, 'BAD_TTL'
+    if ca > now or ca < now - ttl:
+        return False, 'STALE_EVIDENCE'
+    if not _checks_ok(ev.get('checks'), req):
+        return False, 'CHECKS_FAILED'
+    return True, 'VERIFIED'
+
+
+def _read_ci(cfg, snap):
+    chg, ps, rev, base = snap['change'], snap['patch_set'], snap['revision_sha'], snap['base_sha']
+    fname = f'{chg}-{ps}-{rev}-{base}.json'
+    ci_dir = cfg.get('ci_dir', '')
+    if not ci_dir:
+        return False, True, 'NO_CI_DIR'
+    ci_dir = os.path.realpath(ci_dir)
+    fpath = os.path.join(ci_dir, fname)
+    if os.path.realpath(fpath) != fpath:
+        return False, False, 'PATH_TRAVERSAL'
+    if not os.path.exists(fpath):
+        return False, True, 'FILE_MISSING'
+    if os.path.islink(fpath) or not os.path.isfile(fpath):
+        return False, False, 'BAD_FILE_TYPE'
+    try:
+        st = os.stat(fpath)
+    except OSError:
+        return False, False, 'STAT_ERROR'
+    import stat as _stat
+    if _stat.S_ISFIFO(st.st_mode) or _stat.S_ISSOCK(st.st_mode) or _stat.S_ISCHR(st.st_mode) or _stat.S_ISBLK(st.st_mode):
+        return False, False, 'SPECIAL_FILE'
+    if st.st_size > _MAX_CI:
+        return False, False, 'FILE_TOO_LARGE'
+    try:
+        with open(fpath, 'r', encoding='utf-8') as f:
+            raw = f.read(_MAX_CI + 1)
+    except OSError:
+        return False, False, 'READ_ERROR'
+    if len(raw) > _MAX_CI:
+        return False, False, 'FILE_TOO_LARGE'
+    try:
+        ev = json.loads(raw, object_pairs_hook=_reject, parse_constant=_no_nan)
+    except (json.JSONDecodeError, ValueError):
+        return False, False, 'PARSE_ERROR'
+    return ev, False, ''
+
+
+def _executor_url(cfg):
+    url = cfg.get('executor_url', '')
+    if not url:
+        return None, 'NO_EXECUTOR_URL'
+    try:
+        p = urllib.parse.urlparse(url)
+    except Exception:
+        return None, 'BAD_URL'
+    if p.scheme not in ('http', 'https'):
+        return None, 'BAD_SCHEME'
+    if p.username or p.password:
+        return None, 'USERINFO_FORBIDDEN'
+    if p.fragment:
+        return None, 'FRAGMENT_FORBIDDEN'
+    if p.query:
+        return None, 'QUERY_FORBIDDEN'
+    host = p.hostname
+    if not host:
+        return None, 'NO_HOST'
+    if p.scheme == 'https':
+        pass
+    elif host not in ('127.0.0.1', '::1', 'localhost'):
+        return None, 'NON_LOOPBACK_HTTP'
+    return url, ''
+
+
+def _call_executor(cfg, snap, profile, vtype):
+    url, err = _executor_url(cfg)
+    if err:
+        return False, True, err
+    token = os.environ.get('REVIEW_EXECUTOR_TOKEN', '')
+    if not token:
+        return False, False, 'NO_EXECUTOR_TOKEN'
+    body = json.dumps({
+        'project': cfg['project'],
+        'revision_sha': snap['revision_sha'],
+        'base_sha': snap['base_sha'],
+        'profile': profile,
+        'type': vtype,
+    }, sort_keys=True).encode('utf-8')
+    idem = hashlib.sha256(body).hexdigest()
+    req = urllib.request.Request(url, data=body, method='POST')
+    req.add_header('Content-Type', 'application/json')
+    req.add_header('Authorization', f'Bearer {token}')
+    req.add_header('Idempotency-Key', idem)
+    ctx = ssl.create_default_context()
+    try:
+        resp = urllib.request.urlopen(req, timeout=_TIMEOUT, context=ctx)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            return False, False, f'HTTP_{e.code}'
+        if e.code in (429, 500, 502, 503, 504):
+            return False, True, f'HTTP_{e.code}'
+        return False, False, f'HTTP_{e.code}'
+    except (urllib.error.URLError, OSError):
+        return False, True, 'NETWORK_ERROR'
+    except Exception:
+        return False, True, 'UNKNOWN_ERROR'
+    try:
+        raw = resp.read(_MAX_CI + 1)
+    except Exception:
+        return False, True, 'READ_ERROR'
+    if len(raw) > _MAX_CI:
+        return False, False, 'RESPONSE_TOO_LARGE'
+    try:
+        ev = json.loads(raw, object_pairs_hook=_reject, parse_constant=_no_nan)
+    except (json.JSONDecodeError, ValueError):
+        return False, False, 'PARSE_ERROR'
+    return ev, False, ''
+
+
+def verify(cfg, snap):
+    try:
+        return _verify(cfg, snap)
+    except Exception:
+        return {'ok': False, 'pending': False, 'reason': 'INTERNAL_ERROR'}
+
+
+def _verify(cfg, snap):
+    if not isinstance(cfg, dict) or not isinstance(snap, dict):
+        return {'ok': False, 'pending': False, 'reason': 'INVALID_INPUT'}
+    if cfg.get('project') != snap.get('project'):
+        return {'ok': False, 'pending': False, 'reason': 'PROJECT_MISMATCH'}
+    chg = snap.get('change')
+    ps = snap.get('patch_set')
+    if not _pos_int(chg) or not _pos_int(ps):
+        return {'ok': False, 'pending': False, 'reason': 'INVALID_IDS'}
+    if not _sha_ok(snap.get('revision_sha')) or not _sha_ok(snap.get('base_sha')):
+        return {'ok': False, 'pending': False, 'reason': 'INVALID_SHA'}
+    profile = cfg.get('verify_profile', 'default')
+    if not isinstance(profile, str) or not profile:
+        return {'ok': False, 'pending': False, 'reason': 'INVALID_PROFILE'}
+    req = cfg.get('required_checks')
+    if not isinstance(req, list) or not req or not all(isinstance(r, str) and r for r in req):
+        return {'ok': False, 'pending': False, 'reason': 'INVALID_REQUIRED_CHECKS'}
+    if len(set(req)) != len(req):
+        return {'ok': False, 'pending': False, 'reason': 'DUPLICATE_REQUIRED_CHECKS'}
+    vtype = cfg.get('verify_type', 'ci')
+    if vtype == 'ci':
+        ev, pend, reason = _read_ci(cfg, snap)
+        if pend:
+            return {'ok': False, 'pending': True, 'reason': reason}
+        if not reason and ev is False:
+            return {'ok': False, 'pending': False, 'reason': reason}
+        if reason:
+            return {'ok': False, 'pending': False, 'reason': reason}
+        ok, reason = _evidence_ok(ev, cfg, snap, profile, req)
+        if reason == 'PENDING':
+            return {'ok': False, 'pending': True, 'reason': 'PENDING'}
+        return {'ok': ok, 'pending': False, 'reason': reason}
+    elif vtype in ('vm', 'docker'):
+        ev, pend, reason = _call_executor(cfg, snap, profile, vtype)
+        if pend:
+            return {'ok': False, 'pending': True, 'reason': reason}
+        if reason:
+            return {'ok': False, 'pending': False, 'reason': reason}
+        ok, reason = _evidence_ok(ev, cfg, snap, profile, req)
+        if reason == 'PENDING':
+            return {'ok': False, 'pending': True, 'reason': 'PENDING'}
+        return {'ok': ok, 'pending': False, 'reason': reason}
+    else:
+        return {'ok': False, 'pending': False, 'reason': 'UNKNOWN_VERIFY_TYPE'}
+
+
+最终仅输出一份严格合法 JSON 数组，每项仅两个字符串 before 和 after。before 必须精确匹配上面 shadow_review/verify.py 唯一连续原文，按顺序替换，字面换行用 JSON 转义，保留缩进。用短定位句避免大段重复，禁止省略号，禁止额外文字。

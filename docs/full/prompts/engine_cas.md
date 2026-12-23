@@ -1,0 +1,1 @@
+最小三处精确编辑。1. Ledger.save 只有一个形参 job，版本从 job 字典取。删除回调 _save_checks 中 db.save(job, version=job.get("version", 1)) 的多余关键字参数，保留 job = db.save(job)。2. 未定义配置 persist，改为 cfg.get("db") not in (None, "", ":memory:") 作为持久化条件。3. checks["deadline"] 赋值用 job["deadline"]，不能 time.time() 加预算。仅此三处，禁止额外编辑。

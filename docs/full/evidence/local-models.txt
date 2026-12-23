@@ -1,0 +1,2 @@
+qwen4:35b-a3b state SHADOW_DONE verdict PASS calls 2 units {'Foo.java::main': True, 'Foo.java::independent': True} writes 0 ci True
+gemma4:26b state SHADOW_DONE verdict PASS calls 2 units {'Foo.java::main': True, 'Foo.java::independent': True} writes 0 ci True

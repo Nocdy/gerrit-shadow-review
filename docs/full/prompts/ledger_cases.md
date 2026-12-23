@@ -1,0 +1,1 @@
+只调整 test_ledger.py 的三个无效测试，保持其原安全目标和原断言，必须用真 SQLite。test_cas_old_version 中 save(j) 会原地更新版本，先用独立副本保存第一版 REVIEWING，保留未修改的原始 j 进行第二次 HOLD，断言 ValueError。test_cooldown_persist 调用正确公有接口 db2.cooldown()（无参数），重启后必须 >= until。test_retry_no_release 中接管期间应明确 assertRaises(ValueError) 拒绝 retry 操作，并保留最后一行 assertTrue 检查仍接管。仅三处小改。

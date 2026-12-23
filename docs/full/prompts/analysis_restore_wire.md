@@ -1,0 +1,5 @@
+仅修改附带 analysis.py 中检查点已经存在但完全未接线的代码。不要新增另一套 helper。保留现有 _store_unit_result、_restore_unit_findings 与两个字典。
+1. 普通循环中“Mark unit done”至“Store finding hashes”整块替换为调用 _store_unit_result(units_done,checks['unit_findings'],ukey,unit_findings)。独立循环将两个直接赋值替换成同一调用，传 indep_key、indep_findings。保存失败直接抛出；在同一回调内保存两张表。
+2. assess 设置 checks['fingerprint'] 之前：若有完成记录而无指纹，立即 fallback('checkpoint')。_fingerprint 的 effective_policy_version 读取 cfg.get('policy_version',1)，不能读旧 checks。成功标记必须恰为 True，unit_findings 和 units_done 的 key 集合必须完全一致，records 必须是 list，空列表才代表零问题；旧字符串散列、漏项等均拒。
+3. 在构造 units 之后、计算 all_done 之前，逐项调用 _restore_unit_findings(ukey,records,snap,units)，任一 ok=False 则 fallback('checkpoint')；有效结果加入 all_findings，并按单元保留以按路径比对独立复核。否则重启跳过已完成单元时丢失 TECH_REVIEW，可误 PASS。独立已完成也应重算首审与复核差异，恢复时不得遗漏。用于恢复的本地规则仍验证有同位置的可信本地扫描。
+4. fallback 现有 for file_lines...pass 占位块全部移除。只有整批 fingerprint 和 records 校验全通过才添加恢复后的 findings，否则只保留本地发现及 checkpoint 理由。fallback 不递归。持久化只含 quote_hash，切勿将原始 quote 或模型文本写入 checks。重点是修改实际调用点，不能只定义未调用 helper。

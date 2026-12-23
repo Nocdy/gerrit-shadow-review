@@ -1,0 +1,13 @@
+PASS vm HTTP job status RUNNING -> SUCCESS, same Idempotency-Key, isolated credential
+PASS docker HTTP job status RUNNING -> SUCCESS, same Idempotency-Key, isolated credential
+PASS group, hidden member and human veto blocked
+PASS no_labels not eligible
+PASS missing_count not eligible
+PASS atom not eligible
+PASS additional_requirement not eligible
+PASS submit_disabled not eligible
+PASS wrong_req not eligible
+PASS same-SHA WIP, Ready and ABANDONED lifecycle
+initial units {'Foo.java::main': True, 'Foo.java::independent': True}
+resumed PASS 0 new calls
+PASS completed units reusable, invalid checkpoints fail closed

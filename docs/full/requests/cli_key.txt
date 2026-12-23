@@ -1,0 +1,420 @@
+你是唯一负责本轮 shadow_review/__main__.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/prompts/cli_key.md ---
+仅修改 shadow_review/__main__.py，基于附带原文生成最小定向补丁。保持旧 run/human/compare 参数、盲评输出及幂等流程。模型模块现已接受 review(snapshot,replay,model_url,model_name,*,api_key=None,require_key=False)，内部统一负责按优先级读取环境变量、URL/密钥策略和错误归类，非回环 live 调用即使 require_key=False 也强制 TLS 与密钥。
+
+在 run 子命令的 --model-name 附近，新增同一 argparse 互斥组 --api-key 与 --api-key-file，默认 None；秘钥值从不出现在帮助示例或诊断中。禁止同时指定两个选项。--replay 不接受任一显式密钥选项，原本无密钥的 replay 流程保持不变。未给两者时向模型传 None；--api-key 显式空值不能丢失或回退。--api-key-file 只读指定小型普通文件，最多 4096 字节凭证和一个可选尾随 LF/CRLF；移除至多一个行尾，保留其他字节待验证。空文件、额外行、空白/控制字符、非 ASCII、过大、读取异常等立即失败；绝不回退到环境。不允许 FIFO、设备或目录导致无限阻塞。仅向 stderr 输出固定错误类别，不输出参数/文件名/完整异常。传参或文件错误在开启数据库任务前验证，不能留下占用任务。不要读出/打印全环境，凭证不写库不进入日志、快照、结果、模型请求体。
+
+_cmd_run 的 replay 调用保持原四参数；live 调用通过 api_key 关键字传值，保留回环无钥仿真。继续采用已有 _validate_model_url 拦截与 Gerrit 相同的目标，确保解析异常及无主机、无效端口、userinfo 均安全拒绝（不得因比较异常放行）。保留原有模型失败后由 policy.decide 处理、不会获准自动通过的行为。避免改动其他模块或旧命令输出契约。
+
+
+--- shadow_review/__main__.py ---
+"""shadow_review/__main__.py — CLI entry point for shadow review."""
+
+import argparse
+import json
+import sys
+from urllib.parse import urlparse
+
+from . import store
+from . import policy
+from . import source
+from . import model
+
+
+def _load_json_file(path):
+    """Load and parse a JSON file with strict duplicate-key rejection.
+
+    Returns None on any failure (missing file, bad JSON, duplicate keys).
+    """
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh, object_pairs_hook=_reject_duplicate_keys)
+    except Exception:
+        return None
+
+
+def _reject_duplicate_keys(pairs):
+    """object_pairs_hook that raises on duplicate keys."""
+    seen = set()
+    for key, _ in pairs:
+        if key in seen:
+            raise ValueError("duplicate key")
+        seen.add(key)
+    return dict(pairs)
+
+
+def _normalize_hostname(hostname):
+    """Normalize hostname: lowercase, strip trailing dots."""
+    if hostname is None:
+        return ""
+    return hostname.lower().rstrip(".")
+
+
+def _effective_port(parsed_url):
+    """Return the effective port for an http(s) URL."""
+    if parsed_url.port is not None:
+        return parsed_url.port
+    if parsed_url.scheme == "https":
+        return 443
+    return 80
+
+
+def _validate_model_url(model_url, gerrit_url, snapshot_instance):
+    """Validate model_url constraints.
+
+    Returns (ok, error_category).
+    error_category is a short stable string or None on success.
+
+    Checks:
+    - scheme must be http or https
+    - no credentials (user, password)
+    - no fragment
+    - no query string
+    - path must end with /chat/completions
+    - must not resolve to the same host:port as the Gerrit URL
+    - must not contain /changes/ path segment (Gerrit API path)
+    """
+    try:
+        parsed = urlparse(model_url)
+    except Exception:
+        return False, "invalid_url"
+
+    # Scheme check
+    if parsed.scheme not in ("http", "https"):
+        return False, "invalid_scheme"
+
+    # No credentials
+    if parsed.username or parsed.password:
+        return False, "credentials_in_url"
+
+    # No fragment
+    if parsed.fragment:
+        return False, "fragment_in_url"
+
+    # No query string
+    if parsed.query:
+        return False, "query_in_url"
+
+    # Path must end with /chat/completions
+    path = parsed.path or ""
+    if not path.endswith("/chat/completions"):
+        return False, "invalid_path"
+
+    # Check for Gerrit /changes/ path segment
+    if "/changes/" in path:
+        return False, "gerrit_path"
+
+    # Compare with Gerrit URL if available
+    if gerrit_url:
+        try:
+            gerrit_parsed = urlparse(gerrit_url)
+            model_host = _normalize_hostname(parsed.hostname)
+            gerrit_host = _normalize_hostname(gerrit_parsed.hostname)
+            model_port = _effective_port(parsed)
+            gerrit_port = _effective_port(gerrit_parsed)
+
+            if model_host == gerrit_host and model_port == gerrit_port:
+                return False, "same_as_gerrit"
+        except Exception:
+            pass
+
+    return True, None
+
+
+def _check_exempt(snapshot, args):
+    """Return True when all three exempt flags are provided and match.
+
+    All three must be present together (all-or-nothing).
+    exempt_id must parse as a strict positive integer (not bool).
+    Unknown identity never exempts.
+    """
+    if args.exempt_instance is None:
+        return False
+    if args.exempt_project is None:
+        return False
+    if args.exempt_id is None:
+        return False
+    try:
+        exempt_id = int(args.exempt_id)
+    except (ValueError, TypeError):
+        return False
+    # Reject bool (bool is subclass of int in Python)
+    if isinstance(exempt_id, bool):
+        return False
+    if exempt_id <= 0:
+        return False
+    if (
+        snapshot.get("instance") == args.exempt_instance
+        and snapshot.get("project") == args.exempt_project
+        and snapshot.get("uploader_id") == exempt_id
+    ):
+        return True
+    return False
+
+
+def _validate_run_args(args):
+    """Validate mutual exclusivity and completeness of run arguments.
+
+    Raises SystemExit(1) with a sanitised message on invalid input.
+    """
+    # Source: exactly one of --fixture or (--gerrit + --change)
+    has_fixture = args.fixture is not None
+    has_gerrit = args.gerrit is not None
+    has_change = args.change is not None
+
+    if has_fixture and (has_gerrit or has_change):
+        print(
+            json.dumps({"error": "Cannot use --fixture with --gerrit/--change"}),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if not has_fixture and not has_gerrit:
+        print(
+            json.dumps({"error": "Must provide --fixture or --gerrit with --change"}),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if has_gerrit and not has_change:
+        print(
+            json.dumps({"error": "--gerrit requires --change"}),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if has_change and not has_gerrit:
+        print(
+            json.dumps({"error": "--change requires --gerrit"}),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Model: exactly one of --replay or (--model-url + --model-name)
+    has_replay = args.replay is not None
+    has_model_url = args.model_url is not None
+    has_model_name = args.model_name is not None
+
+    if has_replay and (has_model_url or has_model_name):
+        print(
+            json.dumps({"error": "Cannot use --replay with --model-url/--model-name"}),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if not has_replay and not has_model_url:
+        print(
+            json.dumps({"error": "Must provide --replay or --model-url with --model-name"}),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if has_model_url and not has_model_name:
+        print(
+            json.dumps({"error": "--model-url requires --model-name"}),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if has_model_name and not has_model_url:
+        print(
+            json.dumps({"error": "--model-name requires --model-url"}),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Exempt: all three or none
+    exempt_flags = [args.exempt_instance, args.exempt_project, args.exempt_id]
+    provided = [f is not None for f in exempt_flags]
+    if any(provided) and not all(provided):
+        print(
+            json.dumps({"error": "Exempt flags must all be provided together"}),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
+def _cmd_run(args):
+    """Execute the 'run' sub-command."""
+    _validate_run_args(args)
+
+    # --- Load snapshot ---
+    if args.fixture is not None:
+        snapshot = source.load_fixture(args.fixture)
+    else:
+        snapshot = source.load_gerrit(args.gerrit, args.change)
+
+    # --- Validate model URL if live mode ---
+    if args.model_url is not None:
+        gerrit_url = args.gerrit if args.gerrit is not None else ""
+        ok, error_cat = _validate_model_url(
+            args.model_url, gerrit_url, snapshot.get("instance", "")
+        )
+        if not ok:
+            print(
+                json.dumps({"error": error_cat}),
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+    # --- Load CI evidence (optional; missing or corrupt → invalid) ---
+    ci = _load_json_file(args.ci) if args.ci is not None else None
+
+    # --- Open database and claim task ---
+    conn = store.open_db(args.db)
+    task_id, should_run = store.claim(conn, snapshot)
+
+    if not should_run:
+        # Task already in terminal state — idempotent, no re-run.
+        print(json.dumps({"task_id": task_id, "status": "done"}))
+        conn.close()
+        return
+
+    # --- Exempt check (before any model interaction) ---
+    if _check_exempt(snapshot, args):
+        ci_ok = policy.ci_valid(snapshot, ci)
+        result = {
+            "verdict": None,
+            "ci_ok": ci_ok,
+            "findings": [],
+            "reasons": [],
+            "model_source": "exempt",
+            "model_name": "",
+        }
+        store.finish(conn, task_id, "EXEMPT", result)
+        print(json.dumps({"task_id": task_id, "status": "done"}))
+        conn.close()
+        return
+
+    # --- Normal flow: model review ---
+    model_source = ""
+    model_name = ""
+    report = None
+    model_failed = False
+
+    try:
+        if args.replay is not None:
+            model_source = "replay"
+            report = model.review(snapshot, args.replay, None, None)
+        else:
+            model_source = "live"
+            model_name = args.model_name or ""
+            report = model.review(
+                snapshot, None, args.model_url, model_name
+            )
+    except Exception:
+        model_failed = True
+
+    # --- Always call policy.decide, even on model failure ---
+    if model_failed or report is None:
+        # Model unavailable or returned nothing usable.
+        # Pass a synthetic report with complete=False so local rules
+        # can still confirm HOLD-worthy violations.
+        report = {"complete": False, "findings": []}
+
+    decision = policy.decide(snapshot, report, ci)
+
+    reasons = list(decision["reasons"])
+    if model_failed or report.get("complete") is False:
+        reasons.append("model_failed")
+
+    result = {
+        "verdict": decision["verdict"],
+        "ci_ok": decision["ci_ok"],
+        "findings": decision["findings"],
+        "reasons": reasons,
+        "model_source": model_source,
+        "model_name": model_name,
+    }
+    store.finish(conn, task_id, "STANDARD", result)
+
+    # --- Output: task_id and status only (blind) ---
+    print(json.dumps({"task_id": task_id, "status": "done"}))
+    conn.close()
+
+
+def _cmd_human(args):
+    """Execute the 'human' sub-command."""
+    conn = store.open_db(args.db)
+    store.lock_human(conn, args.task, args.verdict)
+    conn.close()
+    print(json.dumps({"task_id": args.task, "status": "done"}))
+
+
+def _cmd_compare(args):
+    """Execute the 'compare' sub-command."""
+    conn = store.open_db(args.db)
+    result = store.compare(conn, args.task)
+    conn.close()
+    print(json.dumps(result))
+
+
+def main():
+    """Parse arguments and dispatch to the appropriate sub-command."""
+    parser = argparse.ArgumentParser(
+        prog="shadow_review",
+        description="Shadow review CLI",
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    # --- run ---
+    run_p = sub.add_parser("run", help="Run a shadow review")
+    run_p.add_argument("--db", required=True, help="SQLite database path")
+    run_p.add_argument("--fixture", default=None, help="Fixture JSON file")
+    run_p.add_argument("--gerrit", default=None, help="Gerrit base URL")
+    run_p.add_argument("--change", type=int, default=None, help="Change number")
+    run_p.add_argument("--ci", default=None, help="CI evidence JSON file")
+    run_p.add_argument("--replay", default=None, help="Replay JSON file")
+    run_p.add_argument("--model-url", default=None, help="Model endpoint URL")
+    run_p.add_argument("--model-name", default=None, help="Model name")
+    run_p.add_argument(
+        "--exempt-instance", default=None, help="Exempt instance name"
+    )
+    run_p.add_argument(
+        "--exempt-project", default=None, help="Exempt project name"
+    )
+    run_p.add_argument(
+        "--exempt-id", default=None, help="Exempt uploader ID"
+    )
+
+    # --- human ---
+    human_p = sub.add_parser("human", help="Lock human verdict")
+    human_p.add_argument("--db", required=True, help="SQLite database path")
+    human_p.add_argument(
+        "--task", required=True, type=int, help="Task ID"
+    )
+    human_p.add_argument(
+        "--verdict",
+        required=True,
+        choices=["PASS", "HOLD", "ESCALATE"],
+        help="Human verdict",
+    )
+
+    # --- compare ---
+    compare_p = sub.add_parser("compare", help="Compare AI and human verdicts")
+    compare_p.add_argument("--db", required=True, help="SQLite database path")
+    compare_p.add_argument(
+        "--task", required=True, type=int, help="Task ID"
+    )
+
+    args = parser.parse_args()
+
+    if args.command is None:
+        parser.print_help()
+        sys.exit(1)
+
+    try:
+        if args.command == "run":
+            _cmd_run(args)
+        elif args.command == "human":
+            _cmd_human(args)
+        elif args.command == "compare":
+            _cmd_compare(args)
+    except SystemExit:
+        raise
+    except Exception:
+        # Sanitised error: no stack trace, no internal details leaked.
+        print(json.dumps({"error": "operation failed"}), file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
+
+
+最终仅输出一份严格合法 JSON 数组，每项仅两个字符串 before 和 after。before 必须精确匹配上面 shadow_review/__main__.py 唯一连续原文，按顺序替换，字面换行用 JSON 转义，保留缩进。用短定位句避免大段重复，禁止省略号，禁止额外文字。

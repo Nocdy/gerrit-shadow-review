@@ -1,0 +1,1 @@
+仅修复 run_once 函数一个错误。当前扫描本地未完成任务时仅 receipts.append({"id": job.get("id"), "change": chg_id})，漏做真实对账。必须在这一处使用 _engine_process(cfg, db, client, chg_id, api_key=api_key) 重新处理并记录实际返回任务 id，单笔异常 id=None 继续下一条。保留 seen_changes 去重，保留 Gerrit 查询失败的错误回执；不要改其它逻辑。

@@ -1,0 +1,1 @@
+修正服务凭据来源优先级。仅改 _resolve_api_key 和 _read_api_key_file；给定显式参数（字符串或文件）最高优先；环境变量依次为 REVIEW_MODEL_API_KEY、OPENAI_API_KEY、REVIEW_MODEL_TOKEN，选择第一个存在的变量，空值须报错，不能偷偷使用后面的秘钥。正式服务必须有模型密钥，三种都没有也要在启动时抛固定 ValueError，旧回放 CLI 不涉及。显式值或环境值都检查长度1..4096，逐字节 ASCII 33..126。文件移除最多一个结尾 LF 或 CRLF，拒空、空格和其它不可见字符。保持 O_NOFOLLOW 和 O_NONBLOCK。不输出任何密钥。

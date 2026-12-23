@@ -1,0 +1,1 @@
+修正 _validate_run_args() 中 resolved_api_key 是局部变量，_cmd_run 在另一作用域直接引用造成所有调用 NameError。请让 _validate_run_args 正常结束时返回已验证的值；_cmd_run 在唯一一次调用时接收，无重复读取。显式 --api-key 除已有检查外要求所有字符都是 33 到 126 之间的可见 ASCII（中间空白也拒绝）。只改相关的三处。

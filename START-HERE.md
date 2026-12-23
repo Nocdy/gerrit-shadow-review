@@ -1,3 +1,11 @@
+# Gerrit 评审服务 0.2.0
+
+**当前交付**　[内网升级任务卡](docs/full/INTRANET.md) · [服务配置与启动](docs/full/README.md) · [Code-Review +2 现场验收](docs/full/GERRIT.md) · [离线测试记录](docs/full/ACCEPTANCE.md)
+
+新版保留原影子命令，另提供 `python3 -m shadow_review.service`。默认不写 Gerrit。完整包包含源码，文档包只用于内网增量开发。下文是 0.1 影子版的历史说明，仅适用于旧命令和当时的验收范围。
+
+---
+
 # 内网交接手册 · Gerrit 影子评审
 
 这次的目标是让本地模型独立交付一个 Python 3.12 命令行项目。项目接收单个 Gerrit Change，检查当前补丁的新增行，在 SQLite 文件库中记录技术意见。开发者先独立锁定人工结论，再对照意见和证据。只有这个影子流程已经跑过，启用自动提交另行验收。

@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import os
+import stat
 import sys
 from urllib.parse import urlparse
 
@@ -56,14 +58,26 @@ def _validate_model_url(model_url, gerrit_url, snapshot_instance):
     error_category is a short stable string or None on success.
 
     Checks:
+    - no whitespace or control characters in the raw URL
+    - no backslash in the raw URL
     - scheme must be http or https
-    - no credentials (user, password)
+    - no credentials (user, password, or empty userinfo)
     - no fragment
     - no query string
+    - hostname must be present
+    - port must be valid and non-zero
     - path must end with /chat/completions
     - must not resolve to the same host:port as the Gerrit URL
     - must not contain /changes/ path segment (Gerrit API path)
     """
+    # Reject whitespace and control characters in raw URL
+    if not model_url or any(ord(c) <= 32 or ord(c) == 127 for c in model_url):
+        return False, "invalid_url"
+
+    # Reject backslash
+    if "\\" in model_url:
+        return False, "invalid_url"
+
     try:
         parsed = urlparse(model_url)
     except Exception:
@@ -73,8 +87,10 @@ def _validate_model_url(model_url, gerrit_url, snapshot_instance):
     if parsed.scheme not in ("http", "https"):
         return False, "invalid_scheme"
 
-    # No credentials
-    if parsed.username or parsed.password:
+    # No credentials (including empty userinfo like "http://@host")
+    if "@" in (parsed.netloc or ""):
+        return False, "credentials_in_url"
+    if parsed.username is not None or parsed.password is not None:
         return False, "credentials_in_url"
 
     # No fragment
@@ -84,6 +100,14 @@ def _validate_model_url(model_url, gerrit_url, snapshot_instance):
     # No query string
     if parsed.query:
         return False, "query_in_url"
+
+    # Hostname must be present
+    if not parsed.hostname:
+        return False, "invalid_url"
+
+    # Port must be valid and non-zero
+    if parsed.port is not None and parsed.port <= 0:
+        return False, "invalid_port"
 
     # Path must end with /chat/completions
     path = parsed.path or ""
@@ -106,7 +130,7 @@ def _validate_model_url(model_url, gerrit_url, snapshot_instance):
             if model_host == gerrit_host and model_port == gerrit_port:
                 return False, "same_as_gerrit"
         except Exception:
-            pass
+            return False, "invalid_url"
 
     return True, None
 
@@ -140,6 +164,52 @@ def _check_exempt(snapshot, args):
     ):
         return True
     return False
+
+
+def _read_api_key_file(path):
+    """Read an API key from a small regular file.
+
+    Returns the key string (at most one trailing LF/CRLF removed).
+    Raises ValueError on any invalid condition.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except (OSError, ValueError):
+        raise ValueError("api_key_file_open_failed")
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("api_key_file_not_regular")
+        if st.st_size > 4098:
+            raise ValueError("api_key_file_too_large")
+        raw = b""
+        while len(raw) < 4099:
+            chunk = os.read(fd, 4099 - len(raw))
+            if not chunk:
+                break
+            raw += chunk
+    finally:
+        os.close(fd)
+    if len(raw) > 4098:
+        raise ValueError("api_key_file_too_large")
+    if len(raw) == 0:
+        raise ValueError("api_key_file_empty")
+    if raw.endswith(b"\r\n"):
+        raw = raw[:-2]
+    elif raw.endswith(b"\n"):
+        raw = raw[:-1]
+    if len(raw) == 0:
+        raise ValueError("api_key_file_empty")
+    if len(raw) > 4096:
+        raise ValueError("api_key_file_too_large")
+    try:
+        text = raw.decode("ascii")
+    except UnicodeDecodeError:
+        raise ValueError("api_key_file_non_ascii")
+    for ch in text:
+        if not (33 <= ord(ch) <= 126):
+            raise ValueError("api_key_file_invalid_chars")
+    return text
 
 
 def _validate_run_args(args):
@@ -207,6 +277,57 @@ def _validate_run_args(args):
         )
         sys.exit(1)
 
+    # API key validation
+    has_api_key = args.api_key is not None
+    has_api_key_file = args.api_key_file is not None
+
+    if has_replay and (has_api_key or has_api_key_file):
+        print(
+            json.dumps({"error": "api_key_not_allowed_with_replay"}),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Validate and resolve API key exactly once before any DB claim
+    resolved_api_key = None
+    if has_api_key:
+        if not args.api_key or args.api_key.strip() != args.api_key:
+            print(
+                json.dumps({"error": "api_key_invalid"}),
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if not all(33 <= ord(c) <= 126 for c in args.api_key):
+            print(
+                json.dumps({"error": "api_key_invalid"}),
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        try:
+            args.api_key.encode("ascii")
+        except UnicodeEncodeError:
+            print(
+                json.dumps({"error": "api_key_invalid"}),
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if len(args.api_key) > 4096:
+            print(
+                json.dumps({"error": "api_key_invalid"}),
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        resolved_api_key = args.api_key
+    elif has_api_key_file:
+        try:
+            resolved_api_key = _read_api_key_file(args.api_key_file)
+        except ValueError:
+            print(
+                json.dumps({"error": "api_key_file_invalid"}),
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
     # Exempt: all three or none
     exempt_flags = [args.exempt_instance, args.exempt_project, args.exempt_id]
     provided = [f is not None for f in exempt_flags]
@@ -217,10 +338,12 @@ def _validate_run_args(args):
         )
         sys.exit(1)
 
+    return resolved_api_key
+
 
 def _cmd_run(args):
     """Execute the 'run' sub-command."""
-    _validate_run_args(args)
+    resolved_api_key = _validate_run_args(args)
 
     # --- Load snapshot ---
     if args.fixture is not None:
@@ -243,6 +366,9 @@ def _cmd_run(args):
 
     # --- Load CI evidence (optional; missing or corrupt → invalid) ---
     ci = _load_json_file(args.ci) if args.ci is not None else None
+
+    # --- Resolve API key (already validated in _validate_run_args) ---
+    api_key = resolved_api_key
 
     # --- Open database and claim task ---
     conn = store.open_db(args.db)
@@ -284,7 +410,8 @@ def _cmd_run(args):
             model_source = "live"
             model_name = args.model_name or ""
             report = model.review(
-                snapshot, None, args.model_url, model_name
+                snapshot, None, args.model_url, model_name,
+                api_key=api_key,
             )
     except Exception:
         model_failed = True
@@ -351,6 +478,13 @@ def main():
     run_p.add_argument("--replay", default=None, help="Replay JSON file")
     run_p.add_argument("--model-url", default=None, help="Model endpoint URL")
     run_p.add_argument("--model-name", default=None, help="Model name")
+    key_group = run_p.add_mutually_exclusive_group()
+    key_group.add_argument(
+        "--api-key", default=None, help=argparse.SUPPRESS
+    )
+    key_group.add_argument(
+        "--api-key-file", default=None, help=argparse.SUPPRESS
+    )
     run_p.add_argument(
         "--exempt-instance", default=None, help="Exempt instance name"
     )
@@ -381,7 +515,13 @@ def main():
         "--task", required=True, type=int, help="Task ID"
     )
 
-    args = parser.parse_args()
+    try:
+        args = parser.parse_args()
+    except SystemExit as e:
+        if e.code != 0:
+            print(json.dumps({"error": "invalid_arguments"}), file=sys.stderr)
+            sys.exit(1)
+        raise
 
     if args.command is None:
         parser.print_help()

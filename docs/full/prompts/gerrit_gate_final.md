@@ -1,0 +1,1 @@
+只做三个短的精确补丁。1 当前 # Labels analysis 之后可能置 blocked=True，但 # Submit requirements analysis 下无条件 blocked=False 会抹掉错误。请把唯一的 blocked=False 初始化挪至 # Labels analysis 之前，保留其对错误标签结构的全部拦截。2 "if not only_ai_missing and isinstance(expr, str)" 的判断必须额外要求 failing_atoms 恰好等于 [expr]，没有失败原子、多项或表达式不符不能投票。3. label 的 all 条目若有 value 但非整数或值负数，block；绝不能将字符串 "-2" 或 True 当作有效。禁止改其它代码。

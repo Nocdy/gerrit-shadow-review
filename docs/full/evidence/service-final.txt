@@ -1,0 +1,10 @@
+environment 0 b'[{"id": "6a00b16eb19743a2bc1d445f73c1a003", "change": 42}]\n' b''
+[('SHADOW_DONE', 'PASS', True, 2)] model 2 writes 0
+file 0 b'[{"id": "35f28c5fd56744df84542fd69c7581b8", "change": 42}]\n' b''
+[('SHADOW_DONE', 'PASS', True, 2)] model 4 writes 0
+explicit 0 b'[{"id": "34d575ecbeff434499dc800ba1804dd0", "change": 42}]\n' b''
+[('SHADOW_DONE', 'PASS', True, 2)] model 6 writes 0
+daemon after EOF None
+overview 200
+shutdown 0 b''
+[('SHADOW_DONE', 'PASS', True, 2)] model 8 writes 0

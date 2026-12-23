@@ -1,0 +1,29 @@
+你是唯一负责本轮 tests/test_console.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/contract.md ---
+# 0.2 接口约定
+
+全部在 shadow_review 包内，以相对导入组织。纯 Python 3.12 标准库。每个受信 JSON 配置代表一个仓库，可运行多个隔离实例，仓库不共享数据库或凭据。函数无全局状态。时间均为 Unix 秒。写入和自动合入默认关闭。无模型可控的工具、命令或配置。
+
+## 数据
+cfg 字典固定字段 project(精确的 Gerrit 仓库名), gerrit_url(不含 /a), db(文件), model_url(完整 chat/completions), model_name, mode(shadow 或 live), writeback, auto_merge, server_guard(管理员已验证服务端原子约束), allow_branches, deny_branches, exempt_ids(整数列表), reviewers(账号字符串列表), ci_dir(每版独立证据文件目录), poll_seconds, max_files, max_lines, risk_patterns, deadline_seconds, max_calls, max_tokens, max_retries, verify_type(ci/vm/docker)。密钥不在 cfg 中。Gerrit 账号和令牌从 REVIEW_GERRIT_USERNAME / REVIEW_GERRIT_TOKEN 读取。HTTP 仅限 loopback 仿真，其余必须 HTTPS。
+snap 字典沿用旧 source.load_fixture 的字段 instance,project,change(int),patch_set(int),revision_sha,base_sha(目标分支 HEAD),branch,uploader_id,lines，新增 parent_sha(补丁父提交), status(NEW/MERGED/ABANDONED), wip(bool), mergeable(bool), submittable(bool), independent(bool), blocked(bool,含人工否决和未处理意见), ai_vote(bool), can_vote(bool), can_submit(bool), requirement_id, build_branch, changed_lines(int), complete(bool)。当前 Ready 才取 diff，空白、删除、截断或不能覆盖的改动强制人工。只信 Gerrit 原始字段。禁止从提交消息授权。
+job 是 SQLite 中 JSON 字典，id 是 str，按实例项目 Change+Patch Set+SHA+基线+generation 绑定，另有 change, project, patch_set, revision_sha, base_sha, branch, uploader_id, generation(int), route(STANDARD/EXEMPT), state, created, updated, deadline, retry_at, attempts, version(int), checks(dict), result(dict), human(初始为 None，后为 PASS/HOLD/ESCALATE), taken(bool), policy_version(int), requirement_id, build_branch。result 字段 verdict(PASS/HOLD/ESCALATE 或 None), risk(LOW/HIGH), findings(旧 policy.decide 形状), reasons(字符串列表), ci_ok(bool), would_submit(bool)。状态 PENDING/REVIEWING/WAITING_MODEL/RETRYING/WAITING_CI/SHADOW_DONE/HOLD/HUMAN_REVIEW/APPROVED/MERGING/MERGED/UNKNOWN/SUPERSEDED/CLOSED/PAUSED。只保存脱敏检查点，不保存完整补丁、密钥或模型原文。
+## 模块边界
+ledger.Ledger(path) 的 get(id) 返回 job 或 None，list_jobs() 返回 job 列表，events(id) 返回审计列表，policy() 返回覆盖配置 dict（始终含 policy_version 初始 1），taken(change) 返回 bool，current(id) 返回最新代次且未接管且策略未变 bool。control(id,action,version,request_id,actor,reason) 动作 takeover/release/retry/explain/PASS/HOLD/ESCALATE，乐观锁及请求去重，返回字典。configure(changes,version,actor) 只允许更新 auto_merge 与 writeback 布尔值并返回新版配置，绝不可改变部署时的权限上限。冲突 ValueError。intent(id,key) 原子登记唯一动作，返回是否首次，receipt(id,key,status) 写回 ACK/UNKNOWN，action_status(id,key) 返回状态字符串或 None。各方法独立短事务，数据库文件单调度者。
+gerrit.Gerrit(cfg).changes() 分页返回整数列表，.snapshot(change) 返回 snap，.post(path,body) 受限 POST 返回解析后结果，.get(path) 受限 GET。路径以 /changes/ 开始。actions.execute(cfg,db,client,job,snap) 返回 state 字符串，无权直接存 job，使用上面台账接口保护动作。正式且有效开关下才能写；cfg 在每次调用前已叠加策略，临写再次 db.current 和读远端。无独立性/未知权限/身份/服务器保护一律拒绝提交。UNKNOWN 仅回读。
+analysis.assess(cfg,snap,checks,api_key=None) 更新可序列化 checks 字典（成功单元、累计调用、token预算等），返回带 verdict,risk,findings,reasons 的 result，无 CI 职责。只对 STANDARD 调用。暂时错误抛 model.GatewayError，调度器持久化 checks 并退避。verify.verify(cfg,snap) 返回 {ok:bool,pending:bool,reason:str}，必须核对 revision_sha、base_sha、全部必跑项。可选 VM/Docker 验证只在可信隔离执行器中运行固定配置，禁止 shell 或任意参数。
+console.serve(cfg,db,host,port) 阻塞运行。固定单仓库实例，REVIEW_ADMIN_TOKEN 和 REVIEW_VIEWER_TOKEN 分权，HTTP 仅 loopback；每次从 db 取数据，不读取私有凭据或远端。views.PAGE 为独立 HTML 字符串，约定 API 由 console 和 views 两份提示词保持一致。敏感信息、接管、盲评按设计保护。
+service.py 负责配置、轮询、事件、队列、重试、协调执行，入口 python3 -m shadow_review.service；旧 CLI 原样可用并支持模型鉴权。
+
+
+--- docs/full/prompts/test_console.md ---
+只实现 tests/test_console.py，标准库 unittest；按 docs/full/contract.md 与下列稳定 HTTP 契约验证正常入口。用 shadow_review.console.make_server(cfg,db,"127.0.0.1",0) 起真实短期本地 HTTP 线程，端口由系统分配；urllib.request 发请求，解析成功及 HTTPError 内容；每个用例清理服务器与线程。隔离环境变量 REVIEW_ADMIN_TOKEN / REVIEW_VIEWER_TOKEN，只用合成随机令牌。可用与 Ledger 公共接口一致的小型内存替身，明确记录 control/configure 参数以验证调用及零副作用。不要模拟 HTTP 路由实现、访问外网、真实库或凭证。采用可重现的不同项目 A/B 及不同锁定状态的 job 数据；只测接口声明的行为。
+1. GET / 仅静态 UTF-8 管理台；断言 4 个中文页面名称、登录与四个 API 路径可发现。GET /api/reviews 无凭证、无效凭证返回 401；viewer 可读，POST actions / PUT policy 均 403 且无调用；admin 对 A 授权。缺失、相同 token 和非回环 host 拒启动。不记录认证值。
+2. 以项目 A 请求列表、搜索、状态过滤、分页及详情。B 的唯一 Change 数据不出现在列表、计数、指标、HTML；B 的详情与动作和未知 id 都 404。GET /api/policy 只返回已发布的白名单公开字段，植入合成敏感 cfg 值、原始检查点及库路径，断言不返回。
+3. 影子/缺省模式下同项目未锁普通任务使用可识别私有 findings、审计文本与结论，详情和列表 state=BLIND、不含 result/checks、事件或这些标记；真实状态过滤不能推断，未锁 explain 不成功；不计入有结论的统计；显式 live 可展示未锁任务结果。管理员首次人工 HOLD 后才在详情得到 result；版本冲突、重新锁定遭拒且无额外变更。确认当前请求 actor 来自令牌，拒绝请求体指定 actor 或项目。
+4. 管理动作固定 POST /api/reviews/{id}/actions，JSON {action,version,request_id,reason}。验证 takeover/release/retry 参数、幂等号，禁止其他动作；原因空、版本错误类型、未知字段和超大请求返回 4xx；数据库 ValueError 转 409。管理员 PUT /api/policy {version,auto_merge,writeback}，确认显式关闭成功且持久状态回读，超出 cfg 上限、版本过期、未知键被拒。
+5. GET /api/overview 返回 total,blind,locked,standard,exempt,technical_pass,would_submit,merged,disagree，后六项仅已锁；false_release/false_hold 为 {num,den}。至少有已锁普通拟合入+人工 HOLD、被机器 HOLD+人工 PASS、已锁免评审、未锁以及跨项目样本，断言分子分母的确定数值和零分母时返回双零，不把其它项目、免评审、未锁样本计入普通对照。真实合入以 state=MERGED 计，不能从拟合入推断。拒绝断言假执行成功或宽泛吞错。采用 python -m unittest discover -s tests -p test_console.py 可运行。
+
+纯标准库，测试服必须在 finally 中 shutdown，使用明确 socket 超时。
+最终仅输出一个 python 围栏，内容是 tests/test_console.py 的完整 Python 源文件，无多余文字。严禁省略实现，保持精简，务必在 4100 输出 token 内完成。文件会由外部执行器逐字保存并验收。

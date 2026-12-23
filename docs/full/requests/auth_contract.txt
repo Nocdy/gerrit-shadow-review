@@ -1,0 +1,88 @@
+你是唯一负责本轮 tests/test_gateway_auth.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/prompts/auth_contract.md ---
+修复 test_gateway_auth.py 中错误假设：model.review 成功的返回字典只有 complete=True 与 findings=[] 两个键，使用 assertEqual 精确验证这两个字段，不能读取 verdict。snap 必须含 instance='test',project='demo',change=42,patch_set=1,revision_sha='a'*40,base_sha='b'*40,branch='develop',uploader_id=19,lines={'Foo.java':{'1':'int a = 1;'}}。环境顺序 REVIEW_MODEL_API_KEY > OPENAI_API_KEY > REVIEW_MODEL_TOKEN，较高优先级错误值不允许静默降级，低优先级的正常用例要清空高优先级，保留显式覆盖和鉴权失败、429 检查。相同断言多处重复时必须匹配唯一上下文后再替换。禁止弱化目标。
+
+
+--- tests/test_gateway_auth.py ---
+import unittest
+import os
+from unittest.mock import patch
+from shadow_review import model
+from site_fixture import Site
+
+class TestGatewayAuth(unittest.TestCase):
+    def setUp(self):
+        self.snap = {
+            'project': 'test', 'change': 1, 'patch_set': 1, 'revision_sha': 'abc',
+            'base_sha': 'def', 'branch': 'master', 'uploader_id': 'user',
+            'lines': {'Foo.java': {'1': 'int a = 1;'}}, 'status': 'NEW'
+        }
+
+    def test_env_priority_and_auth(self):
+        # 1. Test explicit api_key override (highest priority)
+        with Site() as site:
+            # Even if env is wrong, explicit key works
+            with patch.dict(os.environ, {"REVIEW_MODEL_API_KEY": "wrong"}, clear=True):
+                res = model.review(self.snap, None, site.model_url, 'local', 
+                                   api_key="test-model-key", require_key=True)
+                self.assertTrue(res['verdict'] is not None)
+
+        # 2. Test REVIEW_MODEL_API_KEY priority
+        with Site() as site:
+            with patch.dict(os.environ, {
+                "REVIEW_MODEL_API_KEY": "test-model-key",
+                "OPENAI_API_KEY": "wrong",
+                "REVIEW_MODEL_TOKEN": "wrong"
+            }, clear=True):
+                res = model.review(self.snap, None, site.model_url, 'local', require_key=True)
+                self.assertTrue(res['verdict'] is not None)
+
+        # 3. Test OPENAI_API_KEY fallback
+        with Site() as site:
+            with patch.dict(os.environ, {
+                "REVIEW_MODEL_API_KEY": "wrong",
+                "OPENAI_API_KEY": "test-model-key"
+            }, clear=True):
+                res = model.review(self.snap, None, site.model_url, 'local', require_key=True)
+                self.assertTrue(res['verdict'] is not None)
+
+        # 4. Test REVIEW_MODEL_TOKEN fallback
+        with Site() as site:
+            with patch.dict(os.environ, {
+                "REVIEW_MODEL_API_KEY": "wrong",
+                "REVIEW_MODEL_TOKEN": "test-model-key"
+            }, clear=True):
+                res = model.review(self.snap, None, site.model_url, 'local', require_key=True)
+                self.assertTrue(res['verdict'] is not None)
+
+    def test_auth_failures(self):
+        with Site() as site:
+            # Wrong key -> GatewayError (auth)
+            with patch.dict(os.environ, {"REVIEW_MODEL_API_KEY": "bad-key"}, clear=True):
+                with self.assertRaises(model.GatewayError) as cm:
+                    model.review(self.snap, None, site.model_url, 'local', require_key=True)
+                self.assertEqual(cm.exception.kind, 'auth')
+                self.assertNotIn("bad-key", str(cm.exception))
+
+            # Missing key -> GatewayError (auth)
+            with patch.dict(os.environ, {}, clear=True):
+                with self.assertRaises(model.GatewayError) as cm:
+                    model.review(self.snap, None, site.model_url, 'local', require_key=True)
+                self.assertEqual(cm.exception.kind, 'auth')
+
+    def test_rate_limit(self):
+        with Site() as site:
+            # Simulate 429 via site status
+            with patch.object(site, 'status_code', 429):
+                with patch.dict(os.environ, {"REVIEW_MODEL_API_KEY": "test-model-key"}, clear=True):
+                    with self.assertRaises(model.GatewayError) as cm:
+                        model.review(self.snap, None, site.model_url, 'local', require_key=True)
+                    self.assertEqual(cm.exception.kind, 'rate')
+                    self.assertGreaterEqual(cm.exception.retry_after, 90)
+
+if __name__ == '__main__':
+    unittest.main()
+
+
+最终仅输出一份严格合法 JSON 数组，每项仅两个字符串 before 和 after。before 必须精确匹配上面 tests/test_gateway_auth.py 唯一连续原文，按顺序替换，字面换行用 JSON 转义，保留缩进。用短定位句避免大段重复，禁止省略号，禁止额外文字。

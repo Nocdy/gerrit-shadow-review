@@ -1,0 +1,327 @@
+你是唯一负责本轮 shadow_review/gerrit.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/contract.md ---
+# 0.2 接口约定
+
+全部在 shadow_review 包内，以相对导入组织。纯 Python 3.12 标准库。每个受信 JSON 配置代表一个仓库，可运行多个隔离实例，仓库不共享数据库或凭据。函数无全局状态。时间均为 Unix 秒。写入和自动合入默认关闭。无模型可控的工具、命令或配置。
+
+## 数据
+cfg 字典固定字段 project(精确的 Gerrit 仓库名), gerrit_url(不含 /a), db(文件), model_url(完整 chat/completions), model_name, mode(shadow 或 live), writeback, auto_merge, server_guard(管理员已验证服务端原子约束), allow_branches, deny_branches, exempt_ids(整数列表), reviewers(账号字符串列表), ci_dir(每版独立证据文件目录), poll_seconds, max_files, max_lines, risk_patterns, deadline_seconds, max_calls, max_tokens, max_retries, verify_type(ci/vm/docker)。密钥不在 cfg 中。Gerrit 账号和令牌从 REVIEW_GERRIT_USERNAME / REVIEW_GERRIT_TOKEN 读取。HTTP 仅限 loopback 仿真，其余必须 HTTPS。
+snap 字典沿用旧 source.load_fixture 的字段 instance,project,change(int),patch_set(int),revision_sha,base_sha(目标分支 HEAD),branch,uploader_id,lines，新增 parent_sha(补丁父提交), status(NEW/MERGED/ABANDONED), wip(bool), mergeable(bool), submittable(bool), independent(bool), blocked(bool,含人工否决和未处理意见), ai_vote(bool), can_vote(bool), can_submit(bool), requirement_id, build_branch, changed_lines(int), complete(bool)。当前 Ready 才取 diff，空白、删除、截断或不能覆盖的改动强制人工。只信 Gerrit 原始字段。禁止从提交消息授权。
+job 是 SQLite 中 JSON 字典，id 是 str，按实例项目 Change+Patch Set+SHA+基线+generation 绑定，另有 change, project, patch_set, revision_sha, base_sha, branch, uploader_id, generation(int), route(STANDARD/EXEMPT), state, created, updated, deadline, retry_at, attempts, version(int), checks(dict), result(dict), human(初始为 None，后为 PASS/HOLD/ESCALATE), taken(bool), policy_version(int), requirement_id, build_branch。result 字段 verdict(PASS/HOLD/ESCALATE 或 None), risk(LOW/HIGH), findings(旧 policy.decide 形状), reasons(字符串列表), ci_ok(bool), would_submit(bool)。状态 PENDING/REVIEWING/WAITING_MODEL/RETRYING/WAITING_CI/SHADOW_DONE/HOLD/HUMAN_REVIEW/APPROVED/MERGING/MERGED/UNKNOWN/SUPERSEDED/CLOSED/PAUSED。只保存脱敏检查点，不保存完整补丁、密钥或模型原文。
+## 模块边界
+ledger.Ledger(path) 的 get(id) 返回 job 或 None，list_jobs() 返回 job 列表，events(id) 返回审计列表，policy() 返回覆盖配置 dict（始终含 policy_version 初始 1），taken(change) 返回 bool，current(id) 返回最新代次且未接管且策略未变 bool。control(id,action,version,request_id,actor,reason) 动作 takeover/release/retry/explain/PASS/HOLD/ESCALATE，乐观锁及请求去重，返回字典。configure(changes,version,actor) 只允许更新 auto_merge 与 writeback 布尔值并返回新版配置，绝不可改变部署时的权限上限。冲突 ValueError。intent(id,key) 原子登记唯一动作，返回是否首次，receipt(id,key,status) 写回 ACK/UNKNOWN，action_status(id,key) 返回状态字符串或 None。各方法独立短事务，数据库文件单调度者。
+gerrit.Gerrit(cfg).changes() 分页返回整数列表，.snapshot(change) 返回 snap，.post(path,body) 受限 POST 返回解析后结果，.get(path) 受限 GET。路径以 /changes/ 开始。actions.execute(cfg,db,client,job,snap) 返回 state 字符串，无权直接存 job，使用上面台账接口保护动作。正式且有效开关下才能写；cfg 在每次调用前已叠加策略，临写再次 db.current 和读远端。无独立性/未知权限/身份/服务器保护一律拒绝提交。UNKNOWN 仅回读。
+analysis.assess(cfg,snap,checks,api_key=None) 更新可序列化 checks 字典（成功单元、累计调用、token预算等），返回带 verdict,risk,findings,reasons 的 result，无 CI 职责。只对 STANDARD 调用。暂时错误抛 model.GatewayError，调度器持久化 checks 并退避。verify.verify(cfg,snap) 返回 {ok:bool,pending:bool,reason:str}，必须核对 revision_sha、base_sha、全部必跑项。可选 VM/Docker 验证只在可信隔离执行器中运行固定配置，禁止 shell 或任意参数。
+console.serve(cfg,db,host,port) 阻塞运行。固定单仓库实例，REVIEW_ADMIN_TOKEN 和 REVIEW_VIEWER_TOKEN 分权，HTTP 仅 loopback；每次从 db 取数据，不读取私有凭据或远端。views.PAGE 为独立 HTML 字符串，约定 API 由 console 和 views 两份提示词保持一致。敏感信息、接管、盲评按设计保护。
+service.py 负责配置、轮询、事件、队列、重试、协调执行，入口 python3 -m shadow_review.service；旧 CLI 原样可用并支持模型鉴权。
+
+
+--- shadow_review/source.py ---
+"""Source adapters for shadow review: fixture and Gerrit REST."""
+
+import json
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+
+_GERRIT_HPM = b")]}'"
+_MAX_BYTES = 10 * 1024 * 1024
+_TIMEOUT = 30
+_SKIP_FILES = frozenset({"/COMMIT_MSG", "/MERGE_LIST"})
+_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_LINE_KEY_RE = re.compile(r"^[1-9][0-9]*$")
+
+
+def _reject_duplicates(pairs):
+    seen = set()
+    for key, _ in pairs:
+        if key in seen:
+            raise ValueError(f"Duplicate JSON key: {key}")
+        seen.add(key)
+    return dict(pairs)
+
+
+def _no_redirect(req):
+    class _Handler(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            raise ValueError(f"Redirect blocked: {code}")
+    opener = urllib.request.build_opener(_Handler)
+    return opener.open(req, timeout=_TIMEOUT)
+
+
+def _fetch(url):
+    req = urllib.request.Request(url, method="GET")
+    try:
+        with _no_redirect(req) as resp:
+            raw = resp.read(_MAX_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        raise ValueError(f"HTTP {exc.code} for {url}") from exc
+    except urllib.error.URLError as exc:
+        raise ValueError(f"Request failed for {url}: {exc.reason}") from exc
+    if len(raw) > _MAX_BYTES:
+        raise ValueError("Response exceeds read limit")
+    return raw
+
+
+def _parse_gerrit_json(raw):
+    if not raw.startswith(_GERRIT_HPM):
+        raise ValueError("Missing Gerrit anti-hijack prefix")
+    body = raw[len(_GERRIT_HPM):]
+    if body.startswith(b"\n"):
+        body = body[1:]
+    try:
+        return json.loads(body, object_pairs_hook=_reject_duplicates)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError(f"Invalid JSON: {exc}") from exc
+
+
+def _require_sha(value, label):
+    if not isinstance(value, str) or not _SHA_RE.match(value):
+        raise ValueError(f"Invalid {label}")
+    return value
+
+
+def _require_positive_int(value, label):
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        raise ValueError(f"Invalid {label}")
+    return value
+
+
+def _require_str(value, label):
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"Invalid {label}")
+    return value
+
+
+def _extract_uploader(rev):
+    uploader = rev.get("uploader")
+    if not isinstance(uploader, dict):
+        return None
+    aid = uploader.get("_account_id")
+    if not isinstance(aid, int) or isinstance(aid, bool) or aid <= 0:
+        return None
+    return aid
+
+
+def _extract_base_sha(rev):
+    commit = rev.get("commit")
+    if not isinstance(commit, dict):
+        raise ValueError("Missing commit in revision")
+    parents = commit.get("parents")
+    if not isinstance(parents, list) or len(parents) != 1:
+        raise ValueError("Expected exactly one parent commit")
+    parent = parents[0]
+    if not isinstance(parent, dict):
+        raise ValueError("Invalid parent entry")
+    return _require_sha(parent.get("commit"), "base_sha")
+
+
+def _parse_diff_content(content):
+    lines = {}
+    new_line = 0
+    if not isinstance(content, list):
+        raise ValueError("Invalid diff content")
+    for chunk in content:
+        if not isinstance(chunk, dict):
+            raise ValueError("Invalid diff chunk")
+        ab = chunk.get("ab")
+        a = chunk.get("a")
+        b = chunk.get("b")
+        for side in (ab, a, b):
+            if side is not None and not isinstance(side, list):
+                raise ValueError("Diff side is not a list")
+            if side is not None:
+                for item in side:
+                    if not isinstance(item, str):
+                        raise ValueError("Non-string in diff side")
+        has_ab = bool(ab)
+        has_a = bool(a)
+        has_b = bool(b)
+        if has_ab and (has_a or has_b):
+            raise ValueError("Context mixed with modifications in diff chunk")
+        if not has_ab and not has_a and not has_b:
+            raise ValueError("Empty or unknown diff chunk")
+        if has_ab:
+            new_line += len(ab)
+        if has_b:
+            for text in b:
+                new_line += 1
+                lines[str(new_line)] = text
+    return lines
+
+
+def _validate_lines(lines):
+    for file_path, file_lines in lines.items():
+        if not file_lines:
+            raise ValueError(f"No reviewable lines for {file_path}")
+        for line_no_str, text in file_lines.items():
+            if not _LINE_KEY_RE.match(line_no_str):
+                raise ValueError(f"Invalid line number key: {line_no_str}")
+            if not isinstance(text, str):
+                raise ValueError(f"Line content not a string in {file_path}")
+            if "\n" in text or "\r" in text:
+                raise ValueError(f"Embedded newline in {file_path}")
+
+
+def load_fixture(path):
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh, object_pairs_hook=_reject_duplicates)
+    if not isinstance(data, dict):
+        raise ValueError("Fixture root is not an object")
+    instance = _require_str(data.get("instance"), "instance")
+    project = _require_str(data.get("project"), "project")
+    change = _require_positive_int(data.get("change"), "change")
+    patch_set = _require_positive_int(data.get("patch_set"), "patch_set")
+    revision_sha = _require_sha(data.get("revision_sha"), "revision_sha")
+    base_sha = _require_sha(data.get("base_sha"), "base_sha")
+    branch = _require_str(data.get("branch"), "branch")
+    uploader_id = data.get("uploader_id")
+    if uploader_id is not None:
+        if not isinstance(uploader_id, int) or isinstance(uploader_id, bool) or uploader_id <= 0:
+            uploader_id = None
+    raw_lines = data.get("lines")
+    if not isinstance(raw_lines, dict):
+        raise ValueError("lines is not an object")
+    lines = {}
+    for file_path, file_lines in raw_lines.items():
+        file_path = _require_str(file_path, "file path")
+        if not isinstance(file_lines, dict):
+            raise ValueError(f"lines for {file_path} is not an object")
+        parsed = {}
+        for line_no_str, text in file_lines.items():
+            if not isinstance(line_no_str, str):
+                raise ValueError(f"Line number key not a string: {line_no_str}")
+            if not _LINE_KEY_RE.match(line_no_str):
+                raise ValueError(f"Invalid line number: {line_no_str}")
+            if not isinstance(text, str):
+                raise ValueError(f"Line content not a string in {file_path}")
+            if "\n" in text or "\r" in text:
+                raise ValueError(f"Embedded newline in {file_path}")
+            parsed[line_no_str] = text
+        lines[file_path] = parsed
+    _validate_lines(lines)
+    return {
+        "instance": instance,
+        "project": project,
+        "change": change,
+        "patch_set": patch_set,
+        "revision_sha": revision_sha,
+        "base_sha": base_sha,
+        "branch": branch,
+        "uploader_id": uploader_id,
+        "lines": lines,
+    }
+
+
+def load_gerrit(base_url, change):
+    parsed_url = urllib.parse.urlparse(base_url)
+    if parsed_url.scheme not in ("http", "https"):
+        raise ValueError("Only HTTP(S) URLs allowed")
+    if parsed_url.username or parsed_url.password:
+        raise ValueError("Credentials in URL not allowed")
+    base = base_url.rstrip("/")
+    change_num = int(change)
+    detail_url = (
+        f"{base}/changes/{change_num}/detail"
+        "?o=CURRENT_REVISION&o=CURRENT_COMMIT"
+    )
+    raw = _fetch(detail_url)
+    detail = _parse_gerrit_json(raw)
+    if not isinstance(detail, dict):
+        raise ValueError("Detail response is not an object")
+
+    if detail.get("_number") is not None:
+        if _require_positive_int(detail["_number"], "_number") != change_num:
+            raise ValueError("Change number mismatch")
+    if detail.get("status") != "NEW":
+        raise ValueError("Change is not NEW")
+    if detail.get("work_in_progress"):
+        raise ValueError("Change is work in progress")
+
+    project = _require_str(detail.get("project"), "project")
+    branch = _require_str(detail.get("branch"), "branch")
+    current_revision = _require_sha(
+        detail.get("current_revision"), "current_revision"
+    )
+    revisions = detail.get("revisions")
+    if not isinstance(revisions, dict):
+        raise ValueError("Missing or invalid revisions")
+    rev = revisions.get(current_revision)
+    if not isinstance(rev, dict):
+        raise ValueError("Current revision not found in revisions")
+
+    patch_set = _require_positive_int(rev.get("_number"), "patch_set")
+    uploader_id = _extract_uploader(rev)
+    base_sha = _extract_base_sha(rev)
+
+    encoded_rev = urllib.parse.quote(current_revision, safe="")
+    files_url = (
+        f"{base}/changes/{change_num}/revisions"
+        f"/{encoded_rev}/files/"
+    )
+    raw_files = _fetch(files_url)
+    file_list = _parse_gerrit_json(raw_files)
+    if not isinstance(file_list, dict):
+        raise ValueError("File list response is not an object")
+
+    lines = {}
+    for file_path in file_list:
+        if file_path in _SKIP_FILES:
+            continue
+        meta = file_list[file_path]
+        if not isinstance(meta, dict):
+            raise ValueError(f"Invalid file metadata for {file_path}")
+        if meta.get("binary"):
+            raise ValueError(f"Binary file not supported: {file_path}")
+        if meta.get("truncated"):
+            raise ValueError(f"Truncated diff for {file_path}")
+        if meta.get("skip_diff"):
+            raise ValueError(f"Skipped diff for {file_path}")
+        encoded_path = urllib.parse.quote(file_path, safe="")
+        diff_url = (
+            f"{base}/changes/{change_num}/revisions"
+            f"/{encoded_rev}/files/{encoded_path}/diff"
+        )
+        raw_diff = _fetch(diff_url)
+        diff_data = _parse_gerrit_json(raw_diff)
+        if not isinstance(diff_data, dict):
+            raise ValueError(f"Diff response not an object for {file_path}")
+        if diff_data.get("_more_files"):
+            raise ValueError(f"More files flag for {file_path}")
+        content = diff_data.get("content")
+        if content is None:
+            raise ValueError(f"Missing diff content for {file_path}")
+        parsed = _parse_diff_content(content)
+        if not parsed:
+            raise ValueError(f"No reviewable lines for {file_path}")
+        lines[file_path] = parsed
+
+    if not lines:
+        raise ValueError("No reviewable files found")
+
+    return {
+        "instance": base,
+        "project": project,
+        "change": change_num,
+        "patch_set": patch_set,
+        "revision_sha": current_revision,
+        "base_sha": base_sha,
+        "branch": branch,
+        "uploader_id": uploader_id,
+        "lines": lines,
+    }
+
+
+--- docs/full/prompts/gerrit.md ---
+按随附 contract.md 只实现 shadow_review/gerrit.py，不改现有只读命令。用标准库，沿用 source.py 有效的解析逻辑。配置及授权由部署方控制，账号/令牌仅从约定环境变量取；缺少凭据拒绝连接。保留站点上下文，唯一路径 /a，HTTPS 验证证书，只有真实 loopback 允许 HTTP；拒绝 URL 凭据、查询、片段、全部重定向，限制超时、每次和累计大小。仅输出脱敏错误。JSON 强制 Gerrit 标准防劫持前缀含换行、严格 UTF-8、无重复键，检查结构与类型。
+
+changes() 使用受控精确项目查询，分页 n/S 和最后项 _more_changes，防错仓、重复页和死循环，失败不交部分清单。snapshot(change) 使用 detail 的 CURRENT_REVISION/CURRENT_COMMIT/DETAILED_ACCOUNTS/DETAILED_LABELS/SUBMIT_REQUIREMENTS/SUBMITTABLE/CURRENT_ACTIONS/MESSAGES，验证 project、_number、完整40位小写SHA、revision._number。身份仅取 revisions[current_revision].uploader._account_id 正整数且非 bool；缺失不得免评。区分 NEW/Ready、WIP、MERGED、ABANDONED。base_sha 从 /projects/{project}/branches/{branch} revision 取，parent_sha 是 patch 唯一父提交。按组件 URL 编码项目、分支、文件。只有当前 Ready 才读固定 SHA 的 files 及各文件 diff（含上下文行号），跳过 Gerrit 虚拟路径。changed_lines 统计增删总数；二进制、仅删除、未知块、截断、空/越限、不完整覆盖均 complete=false，禁止静默删减。
+
+mergeable 读取原生事实或 revision /mergeable。submitted_together?o=NON_VISIBLE_CHANGES 接受原生 {changes,non_visible_changes}；可见多个是有效响应，记录成员编号供审计。只有非可见数显式整数0且可见为空或恰为本笔才 independent=true；缺项、裸数组、他仓或多笔均不得套用单笔授权。解析 unresolved_comment_count、labels.all 人工负票、submit_requirements、submittable 等，未知/类型错不授放行。can_submit 由当前 revision.actions.submit.enabled 明确 true 证明；动作缺失时仅可信部署 can_submit_attested=true 可证明基础权限，不能覆盖 disabled；只有投后完全满足门槛才 submit。不能把 submittable 当作用户权限。
+
+配置 approval_label 缺省 Code-Review，仅接受两组精确值：Code-Review 只写 +2，AI-Review 只写 +1；未知值失败关闭。permitted_labels 必须包含配置标签的对应精确分值才 can_vote；/accounts/self 的正整数 _account_id 配对当前版本 labels[配置标签].all 的本人且同值才 ai_vote（沿用契约字段名）。可附 self_account_id、only_ai_missing；后者仅在明确唯一未满足的是配置票且其表达式/需求有受检配置标签映射时 true，不凭自由文本或仅同名需求猜测；禁用未知/不适用状态作为满足依据。CI 由 verify 加载独立证据；requirement_id/build_branch 缺可信来源留空。公开 get 只允许预定 /changes/ 读端点，分支和 accounts/self 使用私有读端点。post(path,body) 仅允许本项目动作路径、正整数编号、具体 SHA 的 review/submit ，指派也只准同一精确 revision /review 中的 reviewers（只准配置内账号）。限制载荷字段及标签值，禁 Verified、任意标签、current 和仅 change 的 submit。不要请求真实 Gerrit。
+
+主要接口必须导出。only_ai_missing 允许可信 cfg.approval_requirement 指定唯一缺失的 requirement.name 精确值，默认等于审批标签，要求表达式包含精确标签与数值且无其他逻辑。不要用字符串 true 代替布尔。Gerrit 省略布尔 work_in_progress 时代表 false。
+最终仅输出一个 python 围栏，内容是 shadow_review/gerrit.py 的完整 Python 源文件，无多余文字。严禁省略实现，保持精简，务必在 4100 输出 token 内完成。文件会由外部执行器逐字保存并验收。

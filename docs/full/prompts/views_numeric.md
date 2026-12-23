@@ -1,0 +1,1 @@
+只对四处小片段精确匹配编辑，严禁替换 if(d.result) 或任何大段，确保每项 before 不超过一行。1. h 函数中如果 c 是数字或布尔值应转文本再创建文本节点，仅 Node 才直接 appendChild。2. 筛选状态使用真实枚举 WAITING_MODEL、WAITING_CI、RETRYING、HUMAN_REVIEW 等。3. 仅将 actions.push 的 explain 那一行在 d.result 存在时执行。4. 概览比例分母 0 显示 无样本。每个 before 必须唯一出现。

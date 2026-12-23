@@ -1,0 +1,6 @@
+补丁二，只修 shadow_review/analysis.py 已存在的检查点写入、重建、发现校验与汇总，在已修好的发包和预留代码上继续。不要重写文件或改 model.review 调用。
+
+1. _fingerprint 改为对结构化、排序的 JSON 做 SHA256，绑定实际源行、identity、生成的每文件角色清单、effective cfg.policy_version 和 risk_patterns/阈值、模型、提示词版本。加新 schema 标记区分旧格式。checks 只有 deadline/初始计数可以新建；有旧 bool 成功记录、散列数组、缺 fingerprint 但带成功记录或指纹错，直接返回 fallback('checkpoint')，不可自行清空后继续。
+2. 双循环现在用 units_done[ukey]=True，主循环的 unit_findings 只有不能恢复的 hash，独立循环完全不记录问题。改为两处调用同一个小助手，每个 units_done[ukey] 存 {findings:[{rule_id,path,line,severity,quote_hash}]}；空数组是已验证无问题；quote_hash 用精确行 UTF8 的 SHA256。持久化前先确认未超时。只保存结构化记录，不保存 quote、模型 explanation/suggestion。移除旧 hashes 的双份存储。
+3. 写一个共享的 restore 助手：确认每个单元名称属于本轮计划或合法 independent，记录结构/枚举/路径/行号/quote_hash 逐一校验；从 snap.lines 取原引用，用现有固定模板恢复 findings。跳过成功单元前必须先恢复所有发现并加入 all_findings。未知、损坏或越界记录标 checkpoint，绝不能 PASS。fallback 633–655 当前是 pass 占位，用同一恢复逻辑；失败只保留本地确认发现且不递归调用 fallback。独立复核的比较以已恢复的对应普通角色发现为准，每次重启都重算分歧，必须检查动态需要的 independent 单元成功。未决 TECH_REVIEW 始终 ESCALATE（本地确认优先 HOLD）。重复汇总保留较严重级别。
+4. 两个 _validate_finding(mf,snap) 必须传 scoped_snap。只准 TECH_REVIEW、CONFLICT_MARKER、SQL_DELETE_ALL 及精确字段。TECH_REVIEW 请复用 policy._validate_tech_review（返回 bool、reason 的元组）；本地规则报告必须和 scoped_snap 的 _run_local_checks 在 rule_id/path/line/quote/severity 全等，否则整个单元失败并转人工，禁止忽略。get('findings',[]) 改为必须显式 list。持久化异常原样上抛，不能另行继续 independent 写入。

@@ -1,0 +1,5 @@
+补丁一，仅定向修改 shadow_review/analysis.py 的 _reserve、_plan_units、_check_snap_valid 和 assess 中两个发包区段。保留现有两个循环和检查点处理，后一份补丁单独修复检查点。
+
+两处 model.review 参数现在 URL 和 scoped_snap 互换。都改为按名称传 snapshot=scoped_snap、replay=None、model_url=cfg['model_url']、model_name=cfg['model_name']、api_key=api_key、review_role=实际角色、max_output_tokens=_MAX_OUTPUT，独立复核使用 'independent'。两个循环均把现成的 scoped_snap 构造移动到 _reserve 之前；不传完整 snap。改变 _reserve 的输入为 cfg、checks、scoped_snap、path、role。用实际 path::role 的 attempts 计每单元额，不再一直扣 main。用真实 model._build_system_prompt(role)、model._build_user_content(scoped_snap) 构造含 model_name 的实际 messages 等文本，计入 JSON 转义的 UTF-8 字节和 512 输出及固定余量。检查 tokens_used + 本次预留 <= max_tokens、calls、deadline、单元重试上限全部满足后，再原子扣三个计数；拒绝时均不变。_save_checks 同步成功后才发请求，保存失败直接抛出停止两个循环。发包时 rate/temporary 原样抛，auth/invalid 直接 return fallback。返回后到期立刻 fallback，不能写成功单元。
+
+_plan_units 当前只匹配 text 且关键词大小写混用。改用 path.lower() 和 text.lower()，关键词统一小写；.sql 或 Mapper 路径至少 database，Service/并发/事务至少 correctness，鉴权/外部 Controller 路径至少 security。_check_snap_valid 严格核对 changed_lines 是正整数非 bool，行号是规范的正整数十进制字符串，不能接受整数、'01' 等再导致 .isdigit() 错误。不改外部函数签名、报告字段或其他文件。

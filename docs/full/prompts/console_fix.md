@@ -1,0 +1,5 @@
+只修复当前 shadow_review/console.py，不改其他模块。读原文件及实际 ledger.py、controls.py（若已生成）。保留 make_server/serve、鉴权角色、仅回环、先验证 project、现有 API 路由、严格白名单和静态 PAGE。不修改测试来使问题消失。
+1. 针对每条任务，只有其持久化 mode 明确为 live 或人工意见已锁才可展示结果；缺省沿用盲评。explain 必须在未揭示时于 control 调用前拒绝。_detail_view 当前将 findings 放到顶层并读不存在的 file。改入 result.findings，取真实 path、line、severity 的有限合法值与数量，不含 quote、自由文本或检查点。无结果的 live 待办不能伪造空结果。权限和盲审过滤要覆盖列表、搜索、状态、详情、指标、操作响应。
+2. _overview 不可把未锁 live 计为已锁；locked 只数 human 是有效人类结论，blind 只数实际被遮蔽；技术对照只取已锁 STANDARD 且有效机器结论。disagree 统计所有不同结论，false_hold 的分母改为人工 PASS 的普通已裁定样本、分子为其中机器 HOLD（当前实现永远零）；false_release 分母为已锁普通拟放行、分子其中人工 HOLD。merged 仅已锁且 state=MERGED。零分母返回双零。
+3. GET /api/policy 公开开关应为部署 cfg 布尔上限与 db.policy 运行覆盖的交集；覆盖缺失则取部署值。现有实现停用后仍显示开启。PUT 尝试开启超出任一部署上限时拒绝且不得写库。只允许规范键与类型。读取策略不披露其余键。
+4. actions 对 body 严格要求齐全四键（当前可缺 reason）。原因、请求号 strip 后非空且有界，version 是正整数非 bool。禁止请求指定操作者。修复业务路由的拒绝分支，包括 GET …/actions 当前无响应，返回规范 4xx JSON。对非法页码（非正整数/非数字）、错误/负数/缺失 Content-Length，及时返回 4xx，无阻塞/未捕获异常与数据回显。准确验证 application/json，保留16KiB上限。保持写返回 {ok:true}，ValueError 状态冲突返回409，未知字段一律拒绝。支持数字 IPv4/IPv6 回环或明确只支持 IPv4 127.0.0.1，与测试准绳保持一致。

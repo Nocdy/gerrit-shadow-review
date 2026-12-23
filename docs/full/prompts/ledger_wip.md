@@ -1,0 +1,1 @@
+只一行替换！在 observe 当前 “if same and lst not in ...” 处添加两个额外必要条件：not snap.get("wip") 并且 snap.get("status") != "ABANDONED"。否则已处于 PENDING/REVIEWING 时遇到同版 WIP 或 ABANDONED 会错误直接返回，无法进入下方 PAUSED/CLOSED 专用分支。其余原样。

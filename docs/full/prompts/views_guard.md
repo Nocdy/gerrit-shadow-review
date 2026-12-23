@@ -1,0 +1,1 @@
+针对现有 views.py 返回少量小 JSON 补丁，禁止重写。1 h() 把数字如 uploader_id 转为文本节点，不能 appendChild(number)，字符串用 textContent，DOM Node 才 appendChild。2 比例分母为零时显示 无样本。3 explain 只有存在非空 result 时显示，未解盲时隐藏。4 筛选用真实状态枚举 PENDING/REVIEWING/WAITING_MODEL/RETRYING/WAITING_CI/SHADOW_DONE/HOLD/HUMAN_REVIEW/APPROVED/MERGING/MERGED/UNKNOWN/SUPERSEDED/CLOSED/PAUSED。5 登录及其它提交按钮所在表单禁止真实刷新。

@@ -1,0 +1,403 @@
+你是唯一负责本轮 shadow_review/ledger.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/prompts/ledger_fix.md ---
+修复下面的台账真实缺陷，必须每段精确，避免大块复制。不修改契约。
+1. tx() 现在嵌套调用 put_meta/write 必然 BEGIN 冲突。改为使用标准库 contextmanager 与 RLock，持锁检查 self.conn.in_transaction，嵌套时仅 yield self，外层才 BEGIN IMMEDIATE、COMMIT 及异常回滚，始终释放锁。schema 非当前版本直接异常。cooldown(until) 更新时返回 max(cur,until)。
+2. latest(change) 必须按 generation 降序返回最新 job 字典或 None，不能返回整数。对应 current 及 observe 中两处用户改为读取字典，current 拒绝 REQUEUE。intent 进入事务后再 current，意图初始值必须是 INTENT；receipt 仅合法 ACK UNKNOWN。
+3. _new_job 加入 instance、parent_sha；retry_at 默认数字0不能None；state 按 WIP 和状态选 PAUSED/CLOSED/PENDING。observe 对已存在任务必须在同版直接返回之前处理 WIP 和状态 CLOSED、MERGED 及恢复（先保留未完成写的 UNKNOWN 对账）；暂停或关闭变更不能每轮新建，同版切状态必须 version+1。重新 Ready 再换代。irow 不为空时新 UNKNOWN 也应落库。
+4. save 的 policy_version 来自事务内再读，保持行锁时比较；除 state/checks/result/retry_at/attempts 等调度字段外，其它身份与人工字段按数据库值保留。只允许最新代次更新。把 version 加一结果返回。
+
+
+--- shadow_review/ledger.py ---
+import json
+import sqlite3
+import threading
+import time
+import uuid
+
+from .controls import Controls
+
+_SCHEMA = "ledger_schema"
+_SCHEMA_VER = 2
+_POLICY_DEFAULT = {"policy_version": 1}
+_JOB_FIELDS = (
+    "change", "project", "patch_set", "revision_sha", "base_sha",
+    "branch", "uploader_id", "route", "policy_version", "requirement_id",
+    "build_branch", "config_id", "mode",
+)
+
+
+class Ledger(Controls):
+    def __init__(self, path):
+        self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.lock = threading.RLock()
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA busy_timeout=5000")
+        with self.conn:
+            self.conn.execute(
+                "CREATE TABLE IF NOT EXISTS gr_jobs"
+                "(id TEXT PRIMARY KEY, number INTEGER, generation INTEGER, body TEXT)")
+            self.conn.execute(
+                "CREATE TABLE IF NOT EXISTS gr_meta"
+                "(k TEXT PRIMARY KEY, v TEXT)")
+            self.conn.execute(
+                "CREATE TABLE IF NOT EXISTS gr_events"
+                "(jid TEXT, ts REAL, kind TEXT)")
+            self.conn.execute(
+                "CREATE TABLE IF NOT EXISTS gr_intents"
+                "(jid TEXT, k TEXT, status TEXT, PRIMARY KEY(jid,k))")
+        sv = self.meta(_SCHEMA)
+        if sv is None:
+            self.put_meta(_SCHEMA, _SCHEMA_VER)
+        elif sv < _SCHEMA_VER:
+            self.put_meta(_SCHEMA, _SCHEMA_VER)
+
+    def close(self):
+        with self.lock:
+            self.conn.close()
+
+    # ── transaction helpers ──────────────────────────────────────────────
+
+    def tx(self):
+        self.lock.acquire()
+        try:
+            self.conn.execute("BEGIN IMMEDIATE")
+            ok = False
+        except Exception:
+            self.lock.release()
+            raise
+        outer = self
+        class _Ctx:
+            def __enter__(self_):
+                return outer
+            def __exit__(self_, exc_type, exc_val, exc_tb):
+                if exc_type is None:
+                    outer.conn.execute("COMMIT")
+                    ok = True
+                else:
+                    outer.conn.execute("ROLLBACK")
+                outer.lock.release()
+                return False
+        return _Ctx()
+
+    # ── meta ─────────────────────────────────────────────────────────────
+
+    def meta(self, key, default=None):
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT v FROM gr_meta WHERE k=?", (key,)).fetchone()
+        if row is None:
+            return default
+        return json.loads(row[0])
+
+    def put_meta(self, key, value):
+        with self.tx():
+            self.conn.execute(
+                "INSERT OR REPLACE INTO gr_meta(k,v) VALUES(?,?)",
+                (key, json.dumps(value)))
+
+    # ── write / read ─────────────────────────────────────────────────────
+
+    def write(self, job, kind):
+        jid = job["id"]
+        with self.tx():
+            row = self.conn.execute(
+                "SELECT generation FROM gr_jobs WHERE id=?", (jid,)).fetchone()
+            gen = row[0] if row else job.get("generation", 1)
+            body = json.dumps(job)
+            if row:
+                self.conn.execute(
+                    "UPDATE gr_jobs SET body=? WHERE id=?", (body, jid))
+            else:
+                self.conn.execute(
+                    "INSERT INTO gr_jobs(id,number,generation,body) VALUES(?,?,?,?)",
+                    (jid, job.get("change"), gen, body))
+            self.conn.execute(
+                "INSERT INTO gr_events(jid,ts,kind) VALUES(?,?,?)",
+                (jid, time.time(), kind))
+
+    def latest(self, change):
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT MAX(generation) FROM gr_jobs WHERE number=?",
+                (change,)).fetchone()
+        return row[0] if row and row[0] is not None else 0
+
+    def get(self, jid):
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT body FROM gr_jobs WHERE id=?", (jid,)).fetchone()
+        if row is None:
+            return None
+        return json.loads(row[0])
+
+    def list_jobs(self):
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT body FROM gr_jobs ORDER BY number,generation").fetchall()
+        return [json.loads(r[0]) for r in rows]
+
+    def events(self, jid):
+        with self.lock:
+            rows = self.conn.execute(
+                "SELECT ts,kind FROM gr_events WHERE jid=? ORDER BY ts",
+                (jid,)).fetchall()
+        return [{"ts": r[0], "kind": r[1]} for r in rows]
+
+    def policy(self):
+        return self.meta("policy", _POLICY_DEFAULT)
+
+    def taken(self, change):
+        return self.meta(f"taken:{change}", False)
+
+    def current(self, jid):
+        job = self.get(jid)
+        if job is None:
+            return False
+        ch = job["change"]
+        if self.latest(ch) != job["generation"]:
+            return False
+        if self.taken(ch):
+            return False
+        if job.get("state") in ("PAUSED", "CLOSED", "SUPERSEDED"):
+            return False
+        pol = self.policy()
+        if job.get("policy_version") != pol.get("policy_version"):
+            return False
+        return True
+
+    # ── observe ──────────────────────────────────────────────────────────
+
+    def observe(self, snap, route, cfg):
+        ch = snap["change"]
+        ps = snap["patch_set"]
+        sha = snap["revision_sha"]
+        base = snap["base_sha"]
+        branch = snap["branch"]
+        uid = snap["uploader_id"]
+        pol = self.policy()
+        pv = pol["policy_version"]
+        cid = cfg.get("config_id", "")
+        mode = cfg.get("mode", "shadow")
+
+        with self.tx():
+            rows = self.conn.execute(
+                "SELECT body FROM gr_jobs WHERE number=? "
+                "ORDER BY generation DESC", (ch,)).fetchall()
+            existing = [json.loads(r[0]) for r in rows]
+
+            if not existing:
+                return self._new_job(
+                    snap, route, cfg, pv, cid, mode, 1)
+
+            latest = existing[0]
+            lps = latest["patch_set"]
+            lsha = latest["revision_sha"]
+            lbase = latest["base_sha"]
+            lbranch = latest["branch"]
+            luid = latest["uploader_id"]
+            lroute = latest["route"]
+            lpv = latest["policy_version"]
+            lcid = latest["config_id"]
+            lmode = latest["mode"]
+            lst = latest["state"]
+
+            # lower patch set → error
+            if ps < lps:
+                raise ValueError(
+                    f"patch_set {ps} < latest {lps} for change {ch}")
+
+            # same patch, different SHA → error
+            if ps == lps and sha != lsha:
+                raise ValueError(
+                    f"revision_sha changed on same patch_set for change {ch}")
+
+            # MERGED with same version → no rebuild
+            if lst == "MERGED" and ps == lps and sha == lsha:
+                return latest
+
+            # check for pending intents / UNKNOWN
+            if lst == "UNKNOWN":
+                return latest
+
+            # check unresolved intents
+            irow = self.conn.execute(
+                "SELECT status FROM gr_intents WHERE jid=? AND status NOT IN ('ACK')",
+                (latest["id"],)).fetchone()
+            if irow is not None:
+                latest["state"] = "UNKNOWN"
+                return latest
+
+            # reuse conditions: same patch, same everything
+            same = (ps == lps and sha == lsha and base == lbase
+                    and branch == lbranch and uid == luid
+                    and route == lroute and pv == lpv
+                    and cid == lcid and mode == lmode)
+
+            if same and lst not in ("PAUSED", "CLOSED", "SUPERSEDED", "REQUEUE"):
+                return latest
+
+            # WIP → PAUSED
+            if snap.get("wip") and lst not in ("PAUSED",):
+                latest["state"] = "PAUSED"
+                self._update_body(latest)
+                self.conn.execute(
+                    "INSERT INTO gr_events(jid,ts,kind) VALUES(?,?,?)",
+                    (latest["id"], time.time(), "PAUSED"))
+                return latest
+
+            # ABANDONED → CLOSED
+            if snap.get("status") == "ABANDONED":
+                latest["state"] = "CLOSED"
+                self._update_body(latest)
+                self.conn.execute(
+                    "INSERT INTO gr_events(jid,ts,kind) VALUES(?,?,?)",
+                    (latest["id"], time.time(), "CLOSED"))
+                return latest
+
+            # new generation needed
+            gen = self.latest(ch) + 1
+            latest["state"] = "SUPERSEDED"
+            latest["version"] = latest.get("version", 1) + 1
+            self._update_body(latest)
+            self.conn.execute(
+                "INSERT INTO gr_events(jid,ts,kind) VALUES(?,?,?)",
+                (latest["id"], time.time(), "SUPERSEDED"))
+
+            return self._new_job(
+                snap, route, cfg, pv, cid, mode, gen)
+
+    def _new_job(self, snap, route, cfg, pv, cid, mode, gen):
+        jid = uuid.uuid4().hex
+        now = time.time()
+        job = {
+            "id": jid,
+            "change": snap["change"],
+            "project": snap["project"],
+            "patch_set": snap["patch_set"],
+            "revision_sha": snap["revision_sha"],
+            "base_sha": snap["base_sha"],
+            "branch": snap["branch"],
+            "uploader_id": snap["uploader_id"],
+            "generation": gen,
+            "route": route,
+            "policy_version": pv,
+            "config_id": cid,
+            "mode": mode,
+            "requirement_id": snap.get("requirement_id"),
+            "build_branch": snap.get("build_branch"),
+            "state": "PENDING",
+            "created": now,
+            "updated": now,
+            "deadline": now + cfg.get("deadline_seconds", 3600),
+            "retry_at": None,
+            "attempts": 0,
+            "version": 1,
+            "checks": {},
+            "result": {},
+            "human": None,
+            "taken": self.taken(snap["change"]),
+        }
+        body = json.dumps(job)
+        self.conn.execute(
+            "INSERT INTO gr_jobs(id,number,generation,body) VALUES(?,?,?,?)",
+            (jid, job["change"], gen, body))
+        self.conn.execute(
+            "INSERT INTO gr_events(jid,ts,kind) VALUES(?,?,?)",
+            (jid, now, "CREATED"))
+        return job
+
+    def _update_body(self, job):
+        self.conn.execute(
+            "UPDATE gr_jobs SET body=? WHERE id=? AND generation=?",
+            (json.dumps(job), job["id"], job["generation"]))
+
+    # ── save (CAS) ───────────────────────────────────────────────────────
+
+    def save(self, job):
+        jid = job["id"]
+        gen = job["generation"]
+        ver = job["version"]
+        pol = self.policy()
+        pv = pol["policy_version"]
+
+        with self.tx():
+            row = self.conn.execute(
+                "SELECT body FROM gr_jobs WHERE id=? AND generation=?",
+                (jid, gen)).fetchone()
+            if row is None:
+                raise ValueError(f"CAS fail: job {jid} gen {gen} not found")
+            cur = json.loads(row[0])
+            if cur["version"] != ver:
+                raise ValueError(
+                    f"CAS fail: version mismatch {cur['version']} != {ver}")
+            if cur["policy_version"] != pv:
+                raise ValueError("CAS fail: policy version changed")
+            if cur.get("state") in ("PAUSED", "CLOSED", "SUPERSEDED"):
+                raise ValueError("CAS fail: job is terminal")
+
+            # preserve human fields and identity
+            new = dict(job)
+            new["human"] = cur["human"]
+            new["version"] = ver + 1
+            new["updated"] = time.time()
+            new["generation"] = gen
+            new["policy_version"] = pv
+
+            self._update_body(new)
+            self.conn.execute(
+                "INSERT INTO gr_events(jid,ts,kind) VALUES(?,?,?)",
+                (jid, new["updated"], "SAVED"))
+
+            job.update(new)
+            return new
+
+    # ── intent / receipt / action_status / cooldown ──────────────────────
+
+    def intent(self, jid, key):
+        if not self.current(jid):
+            return False
+        with self.tx():
+            row = self.conn.execute(
+                "SELECT status FROM gr_intents WHERE jid=? AND k=?",
+                (jid, key)).fetchone()
+            if row is not None:
+                return False
+            self.conn.execute(
+                "INSERT INTO gr_intents(jid,k,status) VALUES(?,?,?)",
+                (jid, key, "PENDING"))
+            return True
+
+    def receipt(self, jid, key, status):
+        with self.tx():
+            row = self.conn.execute(
+                "SELECT status FROM gr_intents WHERE jid=? AND k=?",
+                (jid, key)).fetchone()
+            if row is None:
+                return
+            cur = row[0]
+            # ACK never downgrades
+            if cur == "ACK":
+                return
+            self.conn.execute(
+                "UPDATE gr_intents SET status=? WHERE jid=? AND k=?",
+                (status, jid, key))
+
+    def action_status(self, jid, key):
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT status FROM gr_intents WHERE jid=? AND k=?",
+                (jid, key)).fetchone()
+        return row[0] if row else None
+
+    def cooldown(self, until=None):
+        key = "cooldown"
+        if until is None:
+            return self.meta(key, 0)
+        with self.tx():
+            cur = self.meta(key, 0)
+            if until > cur:
+                self.put_meta(key, until)
+
+
+最终仅输出一份严格合法 JSON 数组，每项仅两个字符串 before 和 after。before 必须精确匹配上面 shadow_review/ledger.py 唯一连续原文，按顺序替换，字面换行用 JSON 转义，保留缩进。用短定位句避免大段重复，禁止省略号，禁止额外文字。

@@ -1,0 +1,326 @@
+你是唯一负责本轮 shadow_review/analysis.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/contract.md ---
+# 0.2 接口约定
+
+全部在 shadow_review 包内，以相对导入组织。纯 Python 3.12 标准库。每个受信 JSON 配置代表一个仓库，可运行多个隔离实例，仓库不共享数据库或凭据。函数无全局状态。时间均为 Unix 秒。写入和自动合入默认关闭。无模型可控的工具、命令或配置。
+
+## 数据
+cfg 字典固定字段 project(精确的 Gerrit 仓库名), gerrit_url(不含 /a), db(文件), model_url(完整 chat/completions), model_name, mode(shadow 或 live), writeback, auto_merge, server_guard(管理员已验证服务端原子约束), allow_branches, deny_branches, exempt_ids(整数列表), reviewers(账号字符串列表), ci_dir(每版独立证据文件目录), poll_seconds, max_files, max_lines, risk_patterns, deadline_seconds, max_calls, max_tokens, max_retries, verify_type(ci/vm/docker)。密钥不在 cfg 中。Gerrit 账号和令牌从 REVIEW_GERRIT_USERNAME / REVIEW_GERRIT_TOKEN 读取。HTTP 仅限 loopback 仿真，其余必须 HTTPS。
+snap 字典沿用旧 source.load_fixture 的字段 instance,project,change(int),patch_set(int),revision_sha,base_sha(目标分支 HEAD),branch,uploader_id,lines，新增 parent_sha(补丁父提交), status(NEW/MERGED/ABANDONED), wip(bool), mergeable(bool), submittable(bool), independent(bool), blocked(bool,含人工否决和未处理意见), ai_vote(bool), can_vote(bool), can_submit(bool), requirement_id, build_branch, changed_lines(int), complete(bool)。当前 Ready 才取 diff，空白、删除、截断或不能覆盖的改动强制人工。只信 Gerrit 原始字段。禁止从提交消息授权。
+job 是 SQLite 中 JSON 字典，id 是 str，按实例项目 Change+Patch Set+SHA+基线+generation 绑定，另有 change, project, patch_set, revision_sha, base_sha, branch, uploader_id, generation(int), route(STANDARD/EXEMPT), state, created, updated, deadline, retry_at, attempts, version(int), checks(dict), result(dict), human(初始为 None，后为 PASS/HOLD/ESCALATE), taken(bool), policy_version(int), requirement_id, build_branch。result 字段 verdict(PASS/HOLD/ESCALATE 或 None), risk(LOW/HIGH), findings(旧 policy.decide 形状), reasons(字符串列表), ci_ok(bool), would_submit(bool)。状态 PENDING/REVIEWING/WAITING_MODEL/RETRYING/WAITING_CI/SHADOW_DONE/HOLD/HUMAN_REVIEW/APPROVED/MERGING/MERGED/UNKNOWN/SUPERSEDED/CLOSED/PAUSED。只保存脱敏检查点，不保存完整补丁、密钥或模型原文。
+## 模块边界
+ledger.Ledger(path) 的 get(id) 返回 job 或 None，list_jobs() 返回 job 列表，events(id) 返回审计列表，policy() 返回覆盖配置 dict（始终含 policy_version 初始 1），taken(change) 返回 bool，current(id) 返回最新代次且未接管且策略未变 bool。control(id,action,version,request_id,actor,reason) 动作 takeover/release/retry/explain/PASS/HOLD/ESCALATE，乐观锁及请求去重，返回字典。configure(changes,version,actor) 只允许更新 auto_merge 与 writeback 布尔值并返回新版配置，绝不可改变部署时的权限上限。冲突 ValueError。intent(id,key) 原子登记唯一动作，返回是否首次，receipt(id,key,status) 写回 ACK/UNKNOWN，action_status(id,key) 返回状态字符串或 None。各方法独立短事务，数据库文件单调度者。
+gerrit.Gerrit(cfg).changes() 分页返回整数列表，.snapshot(change) 返回 snap，.post(path,body) 受限 POST 返回解析后结果，.get(path) 受限 GET。路径以 /changes/ 开始。actions.execute(cfg,db,client,job,snap) 返回 state 字符串，无权直接存 job，使用上面台账接口保护动作。正式且有效开关下才能写；cfg 在每次调用前已叠加策略，临写再次 db.current 和读远端。无独立性/未知权限/身份/服务器保护一律拒绝提交。UNKNOWN 仅回读。
+analysis.assess(cfg,snap,checks,api_key=None) 更新可序列化 checks 字典（成功单元、累计调用、token预算等），返回带 verdict,risk,findings,reasons 的 result，无 CI 职责。只对 STANDARD 调用。暂时错误抛 model.GatewayError，调度器持久化 checks 并退避。verify.verify(cfg,snap) 返回 {ok:bool,pending:bool,reason:str}，必须核对 revision_sha、base_sha、全部必跑项。可选 VM/Docker 验证只在可信隔离执行器中运行固定配置，禁止 shell 或任意参数。
+console.serve(cfg,db,host,port) 阻塞运行。固定单仓库实例，REVIEW_ADMIN_TOKEN 和 REVIEW_VIEWER_TOKEN 分权，HTTP 仅 loopback；每次从 db 取数据，不读取私有凭据或远端。views.PAGE 为独立 HTML 字符串，约定 API 由 console 和 views 两份提示词保持一致。敏感信息、接管、盲评按设计保护。
+service.py 负责配置、轮询、事件、队列、重试、协调执行，入口 python3 -m shadow_review.service；旧 CLI 原样可用并支持模型鉴权。
+
+
+--- docs/full/prompts/analysis.md ---
+仅生成 shadow_review/analysis.py。实现契约 assess(cfg,snap,checks,api_key=None)。不做 CI、Gerrit、Shell、任意工具或网络请求；模型调用只走 model.review。对 snap.lines 按文件/新行生成确定性单元，全量覆盖。每次通过 review_role=main/correctness/database/security/independent 和作用域快照传递职责；保留原始文件名、行号和文本。主评审逐文件检查；Java Service/线程/事务增加 correctness，SQL/Mapper 增加 database，鉴权、公共接口/配置增加 security，可叠加。独立复核有问题的单元，以原始相关行重新审查，不提供首次结论；不能以两个模型同意直接确认为阻断。禁止模型扩权和推断业务需求。对超阈值、无新增行、非完整、不可分析文件、未覆盖项保留理由并从严转人工。risk_patterns 用受信的文件名 glob，与 max_files/max_lines、风险线索合并。HIGH 或未完成不能 PASS。约定仅可自动完整审查 java/sql 等真实支持的文本类型。
+
+checks 内保存计划指纹与单元成功、尝试次数、累计 calls/tokens，均可 JSON 序列化。指纹绑定 instance/project、两 SHA/patch_set、角色、计划、代码摘要、策略版本、模型、网关和提示词版本。指纹变化拒绝复用并转人工由调度器换代。已有相同成功单元不再调用；不保存完整片段、模型原文或密钥，问题只保留位置、规则、严重性与证据摘要，若恢复则从原快照核对重建引用及安全说明。只在 report.complete is True、每条证据的路径行号 quote 全等、规则/严重度/必要字段合法且可信规则可重现时提交成功检查点。未完成/无效不得记录成功，保留已由本地规则确认的 HOLD。重用 policy.decide 来确认冲突标志和无条件 SQL 删除、核实技术发现。analysis 的 reasons 过滤 CI 缺失诊断，CI 由 verify 独立执行。TECH_REVIEW 未证实转人工；汇总去重。同一轮内任一关键缺口继续体现，切勿无条件 PASS。
+
+每次调用前保守预留输入 UTF-8 字节、固定系统指令/角色/协议开销及最大输出（如 512）；通过 max_output_tokens=512 严限生成。先检查并扣减 cfg.max_calls/max_tokens、单位尝试≤1+min(3,max_retries)，不得通过拆单或恢复清零。若 checks 内有 deadline 也检查时限。checks 改动后调用服务端可选内部 cfg['_save_checks'](checks) 回调同步持久化；预留成功落库后才发模型请求，确认单元后再落库，不在调用中持事务。回调异常直接终止。rate/temporary 重抛 model.GatewayError 原类别/秒数，调度器持久化并安排重试。auth/invalid 不重试直接人工。失败不退回预留；不睡眠、不在本函数内重试。无预算、超期、复核不一致保留缺口转人工。输出只含契约规定字段，敏感原文不得落事件。
+
+另导出 fallback(cfg,snap,checks,reason)，供调度器在重试耗尽、超过截止时间或模型错误后终结。它绝不调用模型或外部服务，对当前快照从新运行本地规则，保留已复核且匹配当前指纹的证据；若含本地确认阻断（P0/P1）返回 HOLD，否则 ESCALATE，始终禁止 PASS。reason 只接受固定脱敏代码（retry_exhausted、deadline、auth、invalid、budget、incomplete、temporary、rate、checkpoint），其他值替换成 incomplete。生成与 assess 一致的 verdict,risk,findings,reasons。对非阻断技术发现只持久化定位和固定类别，不存模型 explanation/suggestion，请用可信模板重建。
+
+
+--- shadow_review/policy.py ---
+"""Policy module for shadow review: decide and ci_valid."""
+
+import re
+from typing import Any
+
+CONFLICT_MARKER_PREFIX = "<<<<<<< "
+
+_SQL_DELETE_ALL_RE = re.compile(
+    rb'^[ \t]*DELETE[ \t]+FROM[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*;[ \t]*$',
+    re.IGNORECASE,
+)
+
+_TECH_REVIEW_EXTENSIONS = ('.java', '.sql')
+
+
+def _scan_conflict_markers(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    """Scan snapshot lines for conflict markers at line start."""
+    findings: list[dict[str, Any]] = []
+    lines_map = snapshot.get('lines', {})
+    if not isinstance(lines_map, dict):
+        return findings
+    for path, lines in lines_map.items():
+        if not isinstance(path, str) or not isinstance(lines, dict):
+            continue
+        for line_str, content in lines.items():
+            if not isinstance(content, str):
+                continue
+            if content.startswith(CONFLICT_MARKER_PREFIX):
+                try:
+                    line_no = int(line_str)
+                except (ValueError, TypeError):
+                    continue
+                findings.append({
+                    'rule_id': 'CONFLICT_MARKER',
+                    'severity': 'P1',
+                    'path': path,
+                    'line': line_no,
+                    'quote': content,
+                    'explanation': (
+                        'A merge conflict marker was detected at the '
+                        'beginning of this line. This indicates an '
+                        'unresolved merge conflict in the source.'
+                    ),
+                    'suggestion': (
+                        'Resolve the merge conflict by choosing the '
+                        'correct version of the code and removing all '
+                        'conflict markers before committing.'
+                    ),
+                })
+    return findings
+
+
+def _scan_sql_delete_all(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    """Scan snapshot for SQL files containing bare DELETE FROM <table>; lines."""
+    findings: list[dict[str, Any]] = []
+    lines_map = snapshot.get('lines', {})
+    if not isinstance(lines_map, dict):
+        return findings
+    for path, lines in lines_map.items():
+        if not isinstance(path, str) or not path.endswith('.sql'):
+            continue
+        if not isinstance(lines, dict):
+            continue
+        for line_str, content in lines.items():
+            if not isinstance(content, str):
+                continue
+            try:
+                raw = content.encode('ascii')
+            except UnicodeEncodeError:
+                continue
+            if _SQL_DELETE_ALL_RE.match(raw):
+                try:
+                    line_no = int(line_str)
+                except (ValueError, TypeError):
+                    continue
+                findings.append({
+                    'rule_id': 'SQL_DELETE_ALL',
+                    'severity': 'P1',
+                    'path': path,
+                    'line': line_no,
+                    'quote': content,
+                    'explanation': (
+                        'A bare DELETE FROM statement without a WHERE '
+                        'clause was detected. The source matches an '
+                        'unconditional delete form; please verify '
+                        'whether this statement is actually executed.'
+                    ),
+                    'suggestion': (
+                        'Confirm whether a WHERE clause is required to '
+                        'limit the deletion scope, or whether this is an '
+                        'intentional full-table operation.'
+                    ),
+                })
+    return findings
+
+
+def _validate_tech_review(
+    finding: dict[str, Any],
+    snapshot: dict[str, Any],
+) -> tuple[bool, str | None]:
+    """Validate a TECH_REVIEW finding against the snapshot."""
+    if finding.get('rule_id') != 'TECH_REVIEW':
+        return False, 'rule_id is not TECH_REVIEW'
+    path = finding.get('path')
+    if not isinstance(path, str) or not path:
+        return False, 'path is missing or not a string'
+    if not any(path.endswith(ext) for ext in _TECH_REVIEW_EXTENSIONS):
+        return False, 'path does not end with .java or .sql'
+    line = finding.get('line')
+    if not isinstance(line, int) or isinstance(line, bool) or line <= 0:
+        return False, 'line is not a positive integer'
+    quote = finding.get('quote')
+    if not isinstance(quote, str) or not quote:
+        return False, 'quote is missing or not a string'
+    explanation = finding.get('explanation')
+    if not isinstance(explanation, str) or not explanation.strip():
+        return False, 'explanation is missing or empty'
+    suggestion = finding.get('suggestion')
+    if not isinstance(suggestion, str) or not suggestion.strip():
+        return False, 'suggestion is missing or empty'
+    severity = finding.get('severity')
+    if not isinstance(severity, str) or severity not in ('P0', 'P1', 'P2', 'P3'):
+        return False, 'severity is missing or not one of P0-P3'
+    lines_map = snapshot.get('lines', {})
+    if not isinstance(lines_map, dict):
+        return False, 'snapshot lines not available'
+    file_lines = lines_map.get(path)
+    if not isinstance(file_lines, dict):
+        return False, 'path not found in snapshot'
+    actual = file_lines.get(str(line))
+    if actual is None:
+        return False, 'line number not found in snapshot'
+    if actual != quote:
+        return False, 'quote does not match snapshot content'
+    return True, None
+
+
+def ci_valid(snapshot: dict[str, Any], ci: Any) -> bool:
+    """Check whether CI evidence is valid for the given snapshot."""
+    if not isinstance(ci, dict) or not isinstance(snapshot, dict):
+        return False
+    if ci.get('status') != 'SUCCESS':
+        return False
+    if ci.get('required_passed') is not True:
+        return False
+    snap_rev = snapshot.get('revision_sha')
+    snap_base = snapshot.get('base_sha')
+    if not isinstance(snap_rev, str) or not snap_rev:
+        return False
+    if not isinstance(snap_base, str) or not snap_base:
+        return False
+    if ci.get('revision_sha') != snap_rev:
+        return False
+    if ci.get('base_sha') != snap_base:
+        return False
+    return True
+
+
+def decide(
+    snapshot: dict[str, Any],
+    report: dict[str, Any],
+    ci: Any,
+) -> dict[str, Any]:
+    """Decide the verdict for a shadow review.
+
+    Returns dict with keys: verdict, ci_ok, findings, reasons.
+    """
+    reasons: list[str] = []
+    all_findings: list[dict[str, Any]] = []
+
+    ci_ok = ci_valid(snapshot, ci)
+    if not ci_ok:
+        reasons.append('CI evidence is missing or invalid')
+
+    local_conflict = _scan_conflict_markers(snapshot)
+    local_sql = _scan_sql_delete_all(snapshot)
+    for f in local_conflict + local_sql:
+        all_findings.append(f)
+
+    has_confirmed = len(local_conflict) > 0 or len(local_sql) > 0
+
+    report_complete = (
+        isinstance(report, dict)
+        and report.get('complete') is True
+        and isinstance(report.get('findings'), list)
+    )
+    if not report_complete:
+        reasons.append('Report is incomplete or missing')
+
+    model_findings_raw: list[Any] = []
+    if isinstance(report, dict):
+        raw = report.get('findings')
+        if isinstance(raw, list):
+            model_findings_raw = raw
+
+    pending_tech: list[dict[str, Any]] = []
+    invalid_reasons: list[str] = []
+
+    for mf in model_findings_raw:
+        if not isinstance(mf, dict):
+            invalid_reasons.append('Non-dict finding in report')
+            continue
+        rule_id = mf.get('rule_id')
+        if rule_id == 'TECH_REVIEW':
+            ok, reason = _validate_tech_review(mf, snapshot)
+            if ok:
+                pending_tech.append(mf)
+            else:
+                invalid_reasons.append(f'TECH_REVIEW validation failed: {reason}')
+        elif rule_id in ('CONFLICT_MARKER', 'SQL_DELETE_ALL'):
+            path = mf.get('path')
+            line = mf.get('line')
+            quote = mf.get('quote')
+            if (
+                not isinstance(path, str)
+                or not isinstance(line, int)
+                or isinstance(line, bool)
+                or not isinstance(quote, str)
+            ):
+                invalid_reasons.append(f'Finding for {rule_id} has invalid fields')
+                continue
+            lines_map = snapshot.get('lines', {})
+            if not isinstance(lines_map, dict):
+                invalid_reasons.append('Snapshot lines not available')
+                continue
+            file_lines = lines_map.get(path)
+            if not isinstance(file_lines, dict):
+                invalid_reasons.append(f'Path {path} not found in snapshot')
+                continue
+            actual = file_lines.get(str(line))
+            if actual is None or actual != quote:
+                invalid_reasons.append(
+                    f'Finding for {rule_id} at {path}:{line} does not match snapshot'
+                )
+                continue
+            already = any(
+                ef['rule_id'] == rule_id and ef['path'] == path and ef['line'] == line
+                for ef in all_findings
+            )
+            if not already:
+                invalid_reasons.append(
+                    f'Model-reported {rule_id} at {path}:{line} not confirmed by local scan'
+                )
+        else:
+            invalid_reasons.append(f'Unknown rule_id: {rule_id}')
+
+    for tr in pending_tech:
+        all_findings.append({
+            'rule_id': tr.get('rule_id'),
+            'severity': tr.get('severity'),
+            'path': tr.get('path'),
+            'line': tr.get('line'),
+            'quote': tr.get('quote'),
+            'explanation': tr.get('explanation'),
+            'suggestion': tr.get('suggestion'),
+            'status': 'pending_review',
+        })
+
+    reasons.extend(invalid_reasons)
+
+    if has_confirmed:
+        verdict = 'HOLD'
+        if pending_tech:
+            reasons.append('Pending tech reviews alongside confirmed violations')
+        if invalid_reasons:
+            reasons.append('Some model findings could not be validated')
+    elif not report_complete or pending_tech or invalid_reasons:
+        verdict = 'ESCALATE'
+        if not report_complete:
+            reasons.append('Report is incomplete')
+        if pending_tech:
+            reasons.append('Pending tech reviews require human review')
+        if invalid_reasons:
+            reasons.append('Some model findings could not be validated')
+    else:
+        verdict = 'PASS'
+
+    return {
+        'verdict': verdict,
+        'ci_ok': ci_ok,
+        'findings': all_findings,
+        'reasons': reasons,
+    }
+
+
+--- docs/full/prompts/analysis_rebuild.md ---
+原 analysis.py 无法安全增量修补，请仅重新生成 shadow_review/analysis.py。保留 assess(cfg,snap,checks,api_key=None) 和公开 fallback(cfg,snap,checks,reason)，勿调用不存在的 _fallback。返回 verdict,risk,findings,reasons。当前 policy._scan_conflict_markers、_scan_sql_delete_all、_validate_tech_review 确实存在。任何失败都用当前源码本地扫描优先保留确认阻断 HOLD，否则 ESCALATE；无 CI 职责。
+
+覆盖强制检查：snap.complete 必须 is True；仅严格有效、非空 .java/.sql 变更允许自动通过，每文件行映射非空、正整数规范行号、字符串文本；数量与 snap.changed_lines 相符。零新增、含删除/隐藏/不支持文件、超过阈值、匹配风险 glob、证据不足都不允许 PASS。在全部文件上先运行可信本地检查。每个文件单独 main，按路径和代码线索叠加 correctness（事务/并发/Service）、database（SQL/Mapper）、security（鉴权/外部接口），有问题的文件最后补 independent，复核只含原始本文件行，不发此前意见。真正的模型调用必须传作用域 snap、第二个位置参数 None（False 是文件描述符 0）、URL、模型名、api_key=、review_role=、max_output_tokens=512；回环允许无钥，其他由 model 强制。不得传完整多文件快照。
+
+检查点：校验 checks 当前绑定；规范化 JSON 摘要包含项目/实例/change/两 SHA/patch_set/实际行文本/计划、规则及 policy_version、模型、网关、提示词版本。旧布尔 units_done、损坏/不匹配记录均不可跳过和 PASS。单元按文件+角色保存，成功须原子保存已验证发现的 rule_id/path/line/severity/quote哈希；禁止保存原模型 explanation/suggestion、源码、凭证。每次进入时从同版快照比对引用，重建简短固定说明恢复所有已发现项目，含 independent 后续计划。最后以全部强制单元成功记录及累计证据汇总，不能只汇总本次新结果。若当前未决 TECH_REVIEW 或独立复核不一致则 ESCALATE。模型声称本地规则必须与独立扫描对应，其他结构/quote/越单元/规则错误整个单元无效；绝不静默丢弃问题后标成功。输出 findings 保留旧 policy 字段，用可信说明替代模型原文。fallback 仅恢复同指纹证据，绝不返回 PASS。
+
+仅在实际发包前原子计算预留。每次检查 deadline（checks.deadline）、max_calls、max_tokens、该单元 attempts < 1+min(3,max_retries)。输入按实际文件文本、model._build_system_prompt(role)、model._build_user_content(作用域快照)、JSON 转义、模型名/协议余量与 512 输出保守计算。拒绝则不消耗尝试并返回 fallback；允许则 calls/tokens/attempts 一起增加，同步 cfg['_save_checks'](checks) 后才发包。持久化异常阻止调用。rate/temporary 保留扣账后重抛 GatewayError；auth/invalid 直接 fallback。返回后/最终决策前再验 deadline，超时不能成功或 PASS。全程不去睡眠。已全部完成可复用，无需预算再发包。
+
+完整替换。model.review 第2参数 replay 必须传 None，api_key 只走关键字参数，require_key=True。
+最终仅输出一个 python 围栏，内容是 shadow_review/analysis.py 的完整 Python 源文件，无多余文字。严禁省略实现，保持精简，务必在 4100 输出 token 内完成。文件会由外部执行器逐字保存并验收。

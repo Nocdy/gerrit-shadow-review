@@ -1,0 +1,44 @@
+你是唯一负责本轮 shadow_review/gerrit.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/contract.md ---
+# 0.2 接口约定
+
+全部在 shadow_review 包内，以相对导入组织。纯 Python 3.12 标准库。每个受信 JSON 配置代表一个仓库，可运行多个隔离实例，仓库不共享数据库或凭据。函数无全局状态。时间均为 Unix 秒。写入和自动合入默认关闭。无模型可控的工具、命令或配置。
+
+## 数据
+cfg 字典固定字段 project(精确的 Gerrit 仓库名), gerrit_url(不含 /a), db(文件), model_url(完整 chat/completions), model_name, mode(shadow 或 live), writeback, auto_merge, server_guard(管理员已验证服务端原子约束), allow_branches, deny_branches, exempt_ids(整数列表), reviewers(账号字符串列表), ci_dir(每版独立证据文件目录), poll_seconds, max_files, max_lines, risk_patterns, deadline_seconds, max_calls, max_tokens, max_retries, verify_type(ci/vm/docker)。密钥不在 cfg 中。Gerrit 账号和令牌从 REVIEW_GERRIT_USERNAME / REVIEW_GERRIT_TOKEN 读取。HTTP 仅限 loopback 仿真，其余必须 HTTPS。
+snap 字典沿用旧 source.load_fixture 的字段 instance,project,change(int),patch_set(int),revision_sha,base_sha(目标分支 HEAD),branch,uploader_id,lines，新增 parent_sha(补丁父提交), status(NEW/MERGED/ABANDONED), wip(bool), mergeable(bool), submittable(bool), independent(bool), blocked(bool,含人工否决和未处理意见), ai_vote(bool), can_vote(bool), can_submit(bool), requirement_id, build_branch, changed_lines(int), complete(bool)。当前 Ready 才取 diff，空白、删除、截断或不能覆盖的改动强制人工。只信 Gerrit 原始字段。禁止从提交消息授权。
+job 是 SQLite 中 JSON 字典，id 是 str，按实例项目 Change+Patch Set+SHA+基线+generation 绑定，另有 change, project, patch_set, revision_sha, base_sha, branch, uploader_id, generation(int), route(STANDARD/EXEMPT), state, created, updated, deadline, retry_at, attempts, version(int), checks(dict), result(dict), human(初始为 None，后为 PASS/HOLD/ESCALATE), taken(bool), policy_version(int), requirement_id, build_branch。result 字段 verdict(PASS/HOLD/ESCALATE 或 None), risk(LOW/HIGH), findings(旧 policy.decide 形状), reasons(字符串列表), ci_ok(bool), would_submit(bool)。状态 PENDING/REVIEWING/WAITING_MODEL/RETRYING/WAITING_CI/SHADOW_DONE/HOLD/HUMAN_REVIEW/APPROVED/MERGING/MERGED/UNKNOWN/SUPERSEDED/CLOSED/PAUSED。只保存脱敏检查点，不保存完整补丁、密钥或模型原文。
+## 模块边界
+ledger.Ledger(path) 的 get(id) 返回 job 或 None，list_jobs() 返回 job 列表，events(id) 返回审计列表，policy() 返回覆盖配置 dict（始终含 policy_version 初始 1），taken(change) 返回 bool，current(id) 返回最新代次且未接管且策略未变 bool。control(id,action,version,request_id,actor,reason) 动作 takeover/release/retry/explain/PASS/HOLD/ESCALATE，乐观锁及请求去重，返回字典。configure(changes,version,actor) 只允许更新 auto_merge 与 writeback 布尔值并返回新版配置，绝不可改变部署时的权限上限。冲突 ValueError。intent(id,key) 原子登记唯一动作，返回是否首次，receipt(id,key,status) 写回 ACK/UNKNOWN，action_status(id,key) 返回状态字符串或 None。各方法独立短事务，数据库文件单调度者。
+gerrit.Gerrit(cfg).changes() 分页返回整数列表，.snapshot(change) 返回 snap，.post(path,body) 受限 POST 返回解析后结果，.get(path) 受限 GET。路径以 /changes/ 开始。actions.execute(cfg,db,client,job,snap) 返回 state 字符串，无权直接存 job，使用上面台账接口保护动作。正式且有效开关下才能写；cfg 在每次调用前已叠加策略，临写再次 db.current 和读远端。无独立性/未知权限/身份/服务器保护一律拒绝提交。UNKNOWN 仅回读。
+analysis.assess(cfg,snap,checks,api_key=None) 更新可序列化 checks 字典（成功单元、累计调用、token预算等），返回带 verdict,risk,findings,reasons 的 result，无 CI 职责。只对 STANDARD 调用。暂时错误抛 model.GatewayError，调度器持久化 checks 并退避。verify.verify(cfg,snap) 返回 {ok:bool,pending:bool,reason:str}，必须核对 revision_sha、base_sha、全部必跑项。可选 VM/Docker 验证只在可信隔离执行器中运行固定配置，禁止 shell 或任意参数。
+console.serve(cfg,db,host,port) 阻塞运行。固定单仓库实例，REVIEW_ADMIN_TOKEN 和 REVIEW_VIEWER_TOKEN 分权，HTTP 仅 loopback；每次从 db 取数据，不读取私有凭据或远端。views.PAGE 为独立 HTML 字符串，约定 API 由 console 和 views 两份提示词保持一致。敏感信息、接管、盲评按设计保护。
+service.py 负责配置、轮询、事件、队列、重试、协调执行，入口 python3 -m shadow_review.service；旧 CLI 原样可用并支持模型鉴权。
+
+
+--- docs/full/prompts/gerrit.md ---
+按随附 contract.md 只实现 shadow_review/gerrit.py，不改现有只读命令。用标准库，沿用 source.py 有效的解析逻辑。配置及授权由部署方控制，账号/令牌仅从约定环境变量取；缺少凭据拒绝连接。保留站点上下文，唯一路径 /a，HTTPS 验证证书，只有真实 loopback 允许 HTTP；拒绝 URL 凭据、查询、片段、全部重定向，限制超时、每次和累计大小。仅输出脱敏错误。JSON 强制 Gerrit 标准防劫持前缀含换行、严格 UTF-8、无重复键，检查结构与类型。
+
+changes() 使用受控精确项目查询，分页 n/S 和最后项 _more_changes，防错仓、重复页和死循环，失败不交部分清单。snapshot(change) 使用 detail 的 CURRENT_REVISION/CURRENT_COMMIT/DETAILED_ACCOUNTS/DETAILED_LABELS/SUBMIT_REQUIREMENTS/SUBMITTABLE/CURRENT_ACTIONS/MESSAGES，验证 project、_number、完整40位小写SHA、revision._number。身份仅取 revisions[current_revision].uploader._account_id 正整数且非 bool；缺失不得免评。区分 NEW/Ready、WIP、MERGED、ABANDONED。base_sha 从 /projects/{project}/branches/{branch} revision 取，parent_sha 是 patch 唯一父提交。按组件 URL 编码项目、分支、文件。只有当前 Ready 才读固定 SHA 的 files 及各文件 diff（含上下文行号），跳过 Gerrit 虚拟路径。changed_lines 统计增删总数；二进制、仅删除、未知块、截断、空/越限、不完整覆盖均 complete=false，禁止静默删减。
+
+mergeable 读取原生事实或 revision /mergeable。submitted_together?o=NON_VISIBLE_CHANGES 接受原生 {changes,non_visible_changes}；可见多个是有效响应，记录成员编号供审计。只有非可见数显式整数0且可见为空或恰为本笔才 independent=true；缺项、裸数组、他仓或多笔均不得套用单笔授权。解析 unresolved_comment_count、labels.all 人工负票、submit_requirements、submittable 等，未知/类型错不授放行。can_submit 由当前 revision.actions.submit.enabled 明确 true 证明；动作缺失时仅可信部署 can_submit_attested=true 可证明基础权限，不能覆盖 disabled；只有投后完全满足门槛才 submit。不能把 submittable 当作用户权限。
+
+配置 approval_label 缺省 Code-Review，仅接受两组精确值：Code-Review 只写 +2，AI-Review 只写 +1；未知值失败关闭。permitted_labels 必须包含配置标签的对应精确分值才 can_vote；/accounts/self 的正整数 _account_id 配对当前版本 labels[配置标签].all 的本人且同值才 ai_vote（沿用契约字段名）。可附 self_account_id、only_ai_missing；后者仅在明确唯一未满足的是配置票且其表达式/需求有受检配置标签映射时 true，不凭自由文本或仅同名需求猜测；禁用未知/不适用状态作为满足依据。CI 由 verify 加载独立证据；requirement_id/build_branch 缺可信来源留空。公开 get 只允许预定 /changes/ 读端点，分支和 accounts/self 使用私有读端点。post(path,body) 仅允许本项目动作路径、正整数编号、具体 SHA 的 review/submit ，指派也只准同一精确 revision /review 中的 reviewers（只准配置内账号）。限制载荷字段及标签值，禁 Verified、任意标签、current 和仅 change 的 submit。不要请求真实 Gerrit。
+
+
+--- docs/full/prompts/gerrit_fix.md ---
+只修 shadow_review/gerrit.py。保留公共 API 和兼容字段，按以下当前源码位置逐点修。不要写测试、说明或改其他文件。
+
+1. _RP 与 post() 当前反向放行。只准全路径匹配 /changes/{正整数}/revisions/{40位小写十六进制}/review 或 /submit；拒绝 current、change级路径、后缀、查询和路径穿越。先核对该编号属于 cfg.project 且当前 SHA 相同。submit 只收空对象；review 限 message/tag/comments/reviewers/labels 预定字段和具体子结构。reviewers 只能为本仓配置账号；labels 只能是本部署选定的唯一标签与精确整数分值（缺省 Code-Review +2、可选 AI-Review +1）；杜绝其他写入字段。get() 改为回查端点白名单，不能原样拼任意路径。
+2. changes() 现在拼两个问号；q/n/S 作为同一组参数一次编码，S+=实际返回条数，维持页数与重复防护。snapshot 详情参数为每个选项重复传 o=…，不能逗号拼单值。_url 支持多值。认证不依赖固定 challenge realm，首次限定 origin 的 /a 请求可发 Basic 且绝不跟随重定向；真实 TLS。_json 要求标准前缀及换行完全匹配，显式 UTF-8 解码，拒绝重复键和非标准常量；错误不要回显响应、键名、令牌、路径。累计大小重置于一次 changes/snapshot 操作，不能让正常常驻客户端永久失效。
+3. snapshot() 核对数值型 change、枚举 status、bool 状态（仅 Gerrit 明确惯例可把 WIP 省略视为 false），分支 ref 对应 refs/heads/{branch}，全匹配 SHA。mergeable 从原生 detail.mergeable 或固定 revision /mergeable 对象读取，不能只查 rev.mergeable。submitted_together 必须是显式 changes 列表及整数零 non_visible_changes；明确空，或仅一个对象且 project/_number 精确相等才独立；欠缺/格式错/他仓/多笔/不可见全拒绝。保留组成员编号用于审计。
+4. blocked 应依据原生 unresolved_comment_count、labels 中真实否决和 submit_requirements，不能在 messages 找 unresolved，不能测试 status="OK"。明确 SATISFIED 为满足；其它状态仅在已验证的原生适用性/策略下处理，否则阻断。only_ai_missing 仅当无其它阻断，唯一 UNSATISFIED 的 submittability_expression_result 受限于一个可验证为配置票的简单表达式/失败原子，值对应配置 +2/+1（=MAX 需原生标签值上限吻合）；任何复合、其他失败、人类独立审批、未知都阻断。唯一缺票情形 blocked=false、only_ai_missing=true，submittable 仍保持服务端实值；投后完全满足才能提交。can_vote 由 detail.permitted_labels[配置标签] 的原生分值字符串列表及本人 ID 得到，不读 cfg.permitted_labels。ai_vote 只认本账号、当前版、精确整数分数；can_submit 认明确 enabled=true，缺动作时仅可采用部署 can_submit_attested is true，显式 disabled 不可覆盖。
+5. _diff 和 snapshot 精确统计 a+b 增删，识别仅删除、空、未知/裁剪块、空文件清单、缺单父或 max_files/max_lines 越限为 complete=false；保持可靠行号，不能把只剩虚拟文件的快照报为完整。关闭/WIP 尽早返回只读身份供合入对账，不因分支删除或不可用 diff/提交集合把已合入事实丢失。保持 errors 脱敏。
+
+
+--- docs/full/prompts/gerrit2.md ---
+完整重写 shadow_review/gerrit.py，导出 Gerrit(Wire)，从 .wire 导入 Wire，父类已实现 __init__(cfg) 存 self.cfg、self.base、get/post、self._read(path, params=None)，params 是 dict 或重复键二元组列表，path 是不带 /a 的已编码绝对路径，返回解码数据。你只写 changes() 和 snapshot(change) 及纯函数，不能自行实现 HTTP，不访问凭据。下面只采用 gerrit.md 与 gerrit_fix.md 中 changes 和 snapshot 的要求。可导入 .source._parse_diff_content(content) 做新增行号映射。服务仅处理整数 change，project 严格相符。snap 保存 messages 列表、configured label、self_account_id、only_ai_missing、submitted_numbers 用于对账。依据 detail.messages 的 tag 和 author._account_id 判断回执，绝不能作为审批授权。REST 选项要使用 Gerrit 的标准重复 o=。严格确保 _number 与标签投票 value 的整数类型。明确单笔 submitted_together，未知从严。保留按字面 Code-Review +2 的审批流程。
+
+注意你只做读入快照和分页；不要覆盖 Wire 父类已有的 HTTP 方法。
+最终仅输出一个 python 围栏，内容是 shadow_review/gerrit.py 的完整 Python 源文件，无多余文字。严禁省略实现，保持精简，务必在 4100 输出 token 内完成。文件会由外部执行器逐字保存并验收。

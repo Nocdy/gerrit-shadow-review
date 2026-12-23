@@ -1,0 +1,16 @@
+{
+  "project": "demo",
+  "revision_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "profile": "default",
+  "status": "SUCCESS",
+  "completed_at": 0,
+  "checks": {
+    "unit": {
+      "status": "SUCCESS",
+      "run": 17,
+      "failed": 0,
+      "skipped": 0
+    }
+  }
+}

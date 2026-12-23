@@ -1,0 +1,7 @@
+仅生成 shadow_review/verify.py，实现 verify(cfg,snap)->{ok:bool,pending:bool,reason:str}。只处理可信运维配置。返回理由均为固定短码，任何异常不能泄漏密钥、响应、路径或源码。先核对 cfg.project 与 snap.project、change/patch_set 严格正整数（非 bool）、revision_sha/base_sha 是完整小写 Git SHA、verify_profile（默认 default），required_checks 是非空唯一字符串列表。两种验证来源使用完全相同的证据校验器。
+
+ci 模式从受信 cfg.ci_dir 内读取命名为 <change>-<patch_set>-<revision_sha>-<base_sha>.json 的单个文件，避免符号链接、目录穿越和 FIFO/特殊文件，限制大小如 1 MiB，严格 UTF-8 JSON、拒重复键/NaN。目录仅可信发布者可写，绝不从提交内容指定位置。文件缺失返回 ok=False,pending=True；权限或格式异常 terminal false。拒绝只有 SUCCESS 或 required_passed 标志的旧证据。
+
+vm/docker 模式只调用独立运维隔离执行器。固定 URL 来自 cfg.executor_url，显式验证主机、scheme、端口，禁止 userinfo、fragment、query、代理、跳转；除回环仿真外必须校验 TLS 的 HTTPS。单次有界超时 POST，仅发送 {project,revision_sha,base_sha,profile,type}，不得出现源码路径、命令、自选参数或对象其他字段。REVIEW_EXECUTOR_TOKEN 为必需，校验后只放 Bearer 请求头，禁止回显或重用其他密钥。重复轮询发送同一消息时带稳定 Idempotency-Key（上述五字段规范化 SHA256），执行器按键去重并返回相同任务状态。绝不调用宿主 subprocess、Docker socket、SSH、任意镜像或 shell；配置缺失安全失败。网络断开/5xx/429 等暂不可用只返回 pending，调用者另行轮询；401/403、跳转、无效响应 terminal false。不要把外部执行器未运行假装成功。不信模型提供的验证结果。
+
+CI 文件/执行器 JSON 响应都要求 project/revision_sha/base_sha/profile 与当前输入逐字匹配；若身份正确 status=PENDING/RUNNING 则 pending=True。SUCCESS 必须有 completed_at（非 bool 的有限 Unix 秒），不得晚于当前时刻或早于 cfg.evidence_ttl_seconds（默认 3600，必须正且有限）允许的窗口。checks 必须为对象，cfg.required_checks 每个名字都对应 {status:'SUCCESS',run:严格正整数,failed:0,skipped:0}，整数计数禁止 bool；缺项、失败、跳过、无测试、超期、错版本/档位、未知/FAIL 状态都拒绝。对通常产生 VERIFIED 的多个不同验证来源，必须始终只用配置指定那一个，禁止失败后降级。离线测试可用 loopback 模拟 executor。

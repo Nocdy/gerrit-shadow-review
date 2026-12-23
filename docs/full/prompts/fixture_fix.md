@@ -1,0 +1,4 @@
+修复测试仿真服务协议事实，不能改动真实客户端。请用短 before 唯一命中。
+1. _auth 要按 HTTP Basic 规范 base64 编码 robot:local-token。GET 与 POST 中 r 都要去掉 /a 两个字符，保留 / 开头，不能 p[3:]，两处分别用不同上下文。GET 的 /changes/ 返回 [{"_number":42,"project":"demo"}]，_path 已经去掉查询；分支端点 revision=s.base；/files/ 允许结尾斜杠，列表元素用 lines_inserted=1,lines_deleted=0；diff 原生对象是 content 数组，唯一元素 b 数组含 s.line。submitted_together 默认 changes 空，group 时两项各有 project 与 _number。
+2. detail 的 permitted_labels 在顶层，映射 Code-Review 到字符串数组 [' 0','+1','+2']。未投票 labels 的 all 初始化空列表。当前 revision 里放 uploader._account_id=self.uploader，owner 固定为另一账号88。failing_atoms 和 passing_atoms 用表达式字符串数组。_apply_review 里只有 cr 是严格整数2 才设 voted，消息对象存纯字符串 message、tag、author._account_id=7 和 _revision_number。 
+3. POST submit 只能是当前精确 SHA 的 /changes/42/revisions/{s.sha}/submit，禁止组提交与隐藏项；review 同样检查当前 SHA。模型服务端要求 Bearer test-model-key，检查请求体不含密钥。保留 429、上传新版本和 lost_submit 故障。

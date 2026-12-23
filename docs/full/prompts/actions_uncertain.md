@@ -1,0 +1,1 @@
+仅改 execute 的 UNKNOWN / MERGING reconciliation 段，不改正常流程，最多四个精确小替换。在 recon_snap 与 sha 和 change 同一之后校验 project 与 job 匹配、patch_set 匹配。submit_key 已有记录时必须先对账，只有同版 MERGED 才给 ACK 和 MERGED；没有 MERGED 即使票已存在也返回 UNKNOWN，不能降成 APPROVED。若无任何 submit 意图且远端已合入，不能新建 db.intent 模拟自己提交，若本人当次投票已有意图应先确认对应票后 ACK，返回既成 MERGED 事实即可；禁止在此段调用 db.intent 或 client.post。其他确认均维持只读。

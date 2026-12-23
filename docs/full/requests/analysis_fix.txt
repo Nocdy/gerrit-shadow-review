@@ -1,0 +1,684 @@
+你是唯一负责本轮 shadow_review/analysis.py 的离线开发者。直接交付，禁止联网、禁止调用工具、无需解释或讨论。仅使用 Python 3.12 标准库。
+
+--- docs/full/prompts/analysis_fix.md ---
+补丁一，仅定向修改 shadow_review/analysis.py 的 _reserve、_plan_units、_check_snap_valid 和 assess 中两个发包区段。保留现有两个循环和检查点处理，后一份补丁单独修复检查点。
+
+两处 model.review 参数现在 URL 和 scoped_snap 互换。都改为按名称传 snapshot=scoped_snap、replay=None、model_url=cfg['model_url']、model_name=cfg['model_name']、api_key=api_key、review_role=实际角色、max_output_tokens=_MAX_OUTPUT，独立复核使用 'independent'。两个循环均把现成的 scoped_snap 构造移动到 _reserve 之前；不传完整 snap。改变 _reserve 的输入为 cfg、checks、scoped_snap、path、role。用实际 path::role 的 attempts 计每单元额，不再一直扣 main。用真实 model._build_system_prompt(role)、model._build_user_content(scoped_snap) 构造含 model_name 的实际 messages 等文本，计入 JSON 转义的 UTF-8 字节和 512 输出及固定余量。检查 tokens_used + 本次预留 <= max_tokens、calls、deadline、单元重试上限全部满足后，再原子扣三个计数；拒绝时均不变。_save_checks 同步成功后才发请求，保存失败直接抛出停止两个循环。发包时 rate/temporary 原样抛，auth/invalid 直接 return fallback。返回后到期立刻 fallback，不能写成功单元。
+
+_plan_units 当前只匹配 text 且关键词大小写混用。改用 path.lower() 和 text.lower()，关键词统一小写；.sql 或 Mapper 路径至少 database，Service/并发/事务至少 correctness，鉴权/外部 Controller 路径至少 security。_check_snap_valid 严格核对 changed_lines 是正整数非 bool，行号是规范的正整数十进制字符串，不能接受整数、'01' 等再导致 .isdigit() 错误。不改外部函数签名、报告字段或其他文件。
+
+
+--- shadow_review/analysis.py ---
+"""Analysis module for shadow review: assess and fallback."""
+
+import hashlib
+import json
+import fnmatch
+from typing import Any
+
+from . import model, policy
+
+_VALID_REASONS = frozenset({
+    'retry_exhausted', 'deadline', 'auth', 'invalid', 'budget',
+    'incomplete', 'temporary', 'rate', 'checkpoint',
+})
+
+_AUTO_EXTS = ('.java', '.sql')
+_MAX_OUTPUT = 512
+_PROMPT_VER = '1'
+
+_TECH_EXT = ('.java', '.sql')
+
+_CORRECTNESS_KW = frozenset({
+    'transaction', 'synchronized', 'thread', 'service', 'concurrent',
+    '@Transactional', 'ExecutorService', 'lock',
+})
+_DATABASE_KW = frozenset({
+    'select', 'insert', 'update', 'delete', 'mapper', 'sql', 'query',
+    'jdbc', 'mybatis',
+})
+_SECURITY_KW = frozenset({
+    'auth', 'permission', 'token', 'password', 'secret', 'credential',
+    'login', 'security', 'access', 'privilege',
+})
+
+
+def _fingerprint(cfg: dict, snap: dict, checks: dict) -> str:
+    """Compute a deterministic fingerprint binding identity and plan."""
+    parts = [
+        str(snap.get('instance', '')),
+        str(snap.get('project', '')),
+        str(snap.get('change', '')),
+        str(snap.get('revision_sha', '')),
+        str(snap.get('base_sha', '')),
+        str(snap.get('patch_set', '')),
+        str(cfg.get('model_name', '')),
+        str(cfg.get('model_url', '')),
+        _PROMPT_VER,
+        str(checks.get('policy_version', 1)),
+    ]
+    lines_map = snap.get('lines', {})
+    if isinstance(lines_map, dict):
+        for path in sorted(lines_map.keys()):
+            lines = lines_map[path]
+            if isinstance(lines, dict):
+                for ln in sorted(lines.keys()):
+                    parts.append(f'{path}:{ln}:{lines[ln]}')
+    raw = '|'.join(parts)
+    return hashlib.sha256(raw.encode('utf-8')).hexdigest()
+
+
+def _plan_units(cfg: dict, snap: dict) -> list[dict[str, Any]]:
+    """Build the review plan: one main unit per file plus role overlays."""
+    lines_map = snap.get('lines', {})
+    if not isinstance(lines_map, dict):
+        return []
+    units: list[dict[str, Any]] = []
+    for path in sorted(lines_map.keys()):
+        lines = lines_map[path]
+        if not isinstance(lines, dict) or not lines:
+            continue
+        text = '\n'.join(lines[k] for k in sorted(lines.keys(), key=lambda x: int(x) if x.isdigit() else 0))
+        lower = text.lower()
+        roles = ['main']
+        if any(kw in lower for kw in _CORRECTNESS_KW):
+            roles.append('correctness')
+        if any(kw in lower for kw in _DATABASE_KW):
+            roles.append('database')
+        if any(kw in lower for kw in _SECURITY_KW):
+            roles.append('security')
+        units.append({'path': path, 'roles': roles, 'text': text})
+    return units
+
+
+def _unit_key(path: str, role: str) -> str:
+    return f'{path}::{role}'
+
+
+def _check_deadline(checks: dict) -> bool:
+    """Return True if deadline has NOT been exceeded."""
+    import time
+    dl = checks.get('deadline')
+    if dl is None:
+        return True
+    return time.time() < float(dl)
+
+
+def _reserve(cfg: dict, checks: dict, unit: dict) -> bool:
+    """Check and deduct budget for one unit call. Returns True if allowed."""
+    calls_used = checks.get('calls', 0)
+    tokens_used = checks.get('tokens', 0)
+    max_calls = cfg.get('max_calls', 10)
+    max_tokens = cfg.get('max_tokens', 100000)
+    if calls_used >= max_calls:
+        return False
+    if tokens_used >= max_tokens:
+        return False
+    if not _check_deadline(checks):
+        return False
+    unit_attempts = checks.get('attempts', {}).get(_unit_key(unit['path'], 'main'), 0)
+    max_retries = cfg.get('max_retries', 3)
+    if unit_attempts >= 1 + min(3, max_retries):
+        return False
+    # Conservative input estimate
+    sys_prompt = model._build_system_prompt('main')
+    user_content = model._build_user_content({'lines': {unit['path']: {}}})
+    input_bytes = len(sys_prompt.encode('utf-8')) + len(user_content.encode('utf-8')) + len(unit['text'].encode('utf-8')) + 256
+    checks['calls'] = calls_used + 1
+    checks['tokens'] = tokens_used + input_bytes + _MAX_OUTPUT
+    attempts = checks.setdefault('attempts', {})
+    key = _unit_key(unit['path'], 'main')
+    attempts[key] = attempts.get(key, 0) + 1
+    return True
+
+
+def _save_checks(cfg: dict, checks: dict) -> None:
+    """Persist checks via callback if available."""
+    cb = cfg.get('_save_checks')
+    if callable(cb):
+        cb(checks)
+
+
+def _validate_finding(f: dict, snap: dict) -> bool:
+    """Validate a finding has required fields and quote matches snapshot."""
+    if not isinstance(f, dict):
+        return False
+    path = f.get('path')
+    line = f.get('line')
+    quote = f.get('quote')
+    rule_id = f.get('rule_id')
+    severity = f.get('severity')
+    if not isinstance(path, str) or not path:
+        return False
+    if not isinstance(line, int) or isinstance(line, bool) or line <= 0:
+        return False
+    if not isinstance(quote, str) or not quote:
+        return False
+    if not isinstance(rule_id, str) or not rule_id:
+        return False
+    if not isinstance(severity, str) or severity not in ('P0', 'P1', 'P2', 'P3'):
+        return False
+    lines_map = snap.get('lines', {})
+    if not isinstance(lines_map, dict):
+        return False
+    file_lines = lines_map.get(path)
+    if not isinstance(file_lines, dict):
+        return False
+    actual = file_lines.get(str(line))
+    if actual is None or actual != quote:
+        return False
+    return True
+
+
+def _trusted_explanation(rule_id: str, severity: str) -> str:
+    """Return a trusted template explanation, never model text."""
+    templates = {
+        'CONFLICT_MARKER': 'Merge conflict marker detected in source.',
+        'SQL_DELETE_ALL': 'Unconditional DELETE FROM without WHERE clause.',
+        'TECH_REVIEW': 'Technical review finding requiring human verification.',
+    }
+    return templates.get(rule_id, 'Finding requires human review.')
+
+
+def _trusted_suggestion(rule_id: str) -> str:
+    """Return a trusted template suggestion."""
+    templates = {
+        'CONFLICT_MARKER': 'Resolve the merge conflict before committing.',
+        'SQL_DELETE_ALL': 'Add a WHERE clause or confirm intentional full-table delete.',
+        'TECH_REVIEW': 'Human reviewer should verify this finding.',
+    }
+    return templates.get(rule_id, 'Human review required.')
+
+
+def _run_local_checks(snap: dict) -> list[dict[str, Any]]:
+    """Run all trusted local policy checks on the snapshot."""
+    findings: list[dict[str, Any]] = []
+    findings.extend(policy._scan_conflict_markers(snap))
+    findings.extend(policy._scan_sql_delete_all(snap))
+    return findings
+
+
+def _has_blocking_local(local_findings: list[dict[str, Any]]) -> bool:
+    """Check if any local finding is P0 or P1 (blocking)."""
+    return any(f.get('severity') in ('P0', 'P1') for f in local_findings)
+
+
+def _build_result(
+    verdict: str,
+    risk: str,
+    findings: list[dict[str, Any]],
+    reasons: list[str],
+) -> dict[str, Any]:
+    """Build the result dict with contract fields."""
+    return {
+        'verdict': verdict,
+        'risk': risk,
+        'findings': findings,
+        'reasons': reasons,
+    }
+
+
+def _deduplicate_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Deduplicate findings by (rule_id, path, line)."""
+    seen: set[tuple] = set()
+    result: list[dict[str, Any]] = []
+    for f in findings:
+        key = (f.get('rule_id'), f.get('path'), f.get('line'))
+        if key not in seen:
+            seen.add(key)
+            result.append(f)
+    return result
+
+
+def _check_snap_valid(cfg: dict, snap: dict) -> list[str]:
+    """Validate snapshot constraints. Returns list of failure reasons."""
+    reasons: list[str] = []
+    if snap.get('complete') is not True:
+        reasons.append('Snapshot is not marked complete')
+    lines_map = snap.get('lines', {})
+    if not isinstance(lines_map, dict) or not lines_map:
+        reasons.append('Snapshot has no file lines')
+        return reasons
+    changed_lines = snap.get('changed_lines', 0)
+    total_lines = 0
+    for path, lines in lines_map.items():
+        if not isinstance(path, str) or not isinstance(lines, dict):
+            reasons.append(f'Invalid file entry: {path}')
+            continue
+        if not lines:
+            reasons.append(f'Empty file lines for {path}')
+            continue
+        for ln, content in lines.items():
+            try:
+                ln_int = int(ln)
+            except (ValueError, TypeError):
+                reasons.append(f'Invalid line number {ln} in {path}')
+                continue
+            if ln_int <= 0:
+                reasons.append(f'Non-positive line number {ln_int} in {path}')
+                continue
+            if not isinstance(content, str):
+                reasons.append(f'Non-string content at {path}:{ln}')
+                continue
+            total_lines += 1
+    if total_lines != changed_lines:
+        reasons.append(f'Line count mismatch: {total_lines} vs changed_lines {changed_lines}')
+    max_files = cfg.get('max_files', 50)
+    max_lines = cfg.get('max_lines', 5000)
+    if len(lines_map) > max_files:
+        reasons.append(f'File count {len(lines_map)} exceeds max_files {max_files}')
+    if total_lines > max_lines:
+        reasons.append(f'Line count {total_lines} exceeds max_lines {max_lines}')
+    # Check for unsupported file types
+    for path in lines_map:
+        if not isinstance(path, str):
+            continue
+        if not any(path.endswith(ext) for ext in _AUTO_EXTS):
+            reasons.append(f'Unsupported file type: {path}')
+    # Check risk patterns
+    risk_patterns = cfg.get('risk_patterns', [])
+    if isinstance(risk_patterns, list):
+        for pattern in risk_patterns:
+            if not isinstance(pattern, str):
+                continue
+            for path in lines_map:
+                if isinstance(path, str) and fnmatch.fnmatch(path, pattern):
+                    reasons.append(f'File {path} matches risk pattern {pattern}')
+    return reasons
+
+
+def _check_independent_needed(
+    units: list[dict[str, Any]],
+    checks: dict,
+    snap: dict,
+) -> list[dict[str, Any]]:
+    """Determine which files need independent review based on findings."""
+    # This is called after main reviews; files with issues get independent
+    return []
+
+
+def assess(
+    cfg: dict[str, Any],
+    snap: dict[str, Any],
+    checks: dict[str, Any],
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Assess a snapshot for review. Returns result dict."""
+    reasons: list[str] = []
+    all_findings: list[dict[str, Any]] = []
+
+    # Validate snapshot
+    snap_reasons = _check_snap_valid(cfg, snap)
+    if snap_reasons:
+        reasons.extend(snap_reasons)
+        # Run local checks even on invalid snapshots
+        local_findings = _run_local_checks(snap)
+        all_findings.extend(local_findings)
+        if _has_blocking_local(local_findings):
+            return _build_result('HOLD', 'HIGH', all_findings, reasons)
+        return _build_result('ESCALATE', 'HIGH', all_findings, reasons)
+
+    # Run local checks first
+    local_findings = _run_local_checks(snap)
+    all_findings.extend(local_findings)
+
+    # Check fingerprint
+    fp = _fingerprint(cfg, snap, checks)
+    stored_fp = checks.get('fingerprint')
+    if stored_fp is not None and stored_fp != fp:
+        reasons.append('Fingerprint mismatch - stale checks')
+        if _has_blocking_local(local_findings):
+            return _build_result('HOLD', 'HIGH', all_findings, reasons)
+        return _build_result('ESCALATE', 'HIGH', all_findings, reasons)
+
+    checks['fingerprint'] = fp
+    checks.setdefault('policy_version', 1)
+    checks.setdefault('calls', 0)
+    checks.setdefault('tokens', 0)
+    checks.setdefault('attempts', {})
+    checks.setdefault('units_done', {})
+    checks.setdefault('unit_findings', {})
+
+    # Build plan
+    units = _plan_units(cfg, snap)
+    if not units:
+        reasons.append('No reviewable units in plan')
+        if _has_blocking_local(local_findings):
+            return _build_result('HOLD', 'HIGH', all_findings, reasons)
+        return _build_result('ESCALATE', 'HIGH', all_findings, reasons)
+
+    # Check if all units already done
+    units_done = checks.get('units_done', {})
+    all_done = all(
+        _unit_key(u['path'], r) in units_done
+        for u in units
+        for r in u['roles']
+    )
+
+    if not all_done:
+        # Process each unit
+        for unit in units:
+            for role in unit['roles']:
+                ukey = _unit_key(unit['path'], role)
+                if ukey in units_done:
+                    continue
+
+                # Check deadline
+                if not _check_deadline(checks):
+                    reasons.append('Deadline exceeded')
+                    break
+
+                # Reserve budget
+                if not _reserve(cfg, checks, unit):
+                    reasons.append('Budget exhausted or retry limit reached')
+                    break
+
+                # Save checks before calling model
+                try:
+                    _save_checks(cfg, checks)
+                except Exception:
+                    reasons.append('Failed to persist checks')
+                    break
+
+                # Build scoped snapshot for this unit
+                scoped_snap = {
+                    'instance': snap.get('instance'),
+                    'project': snap.get('project'),
+                    'change': snap.get('change'),
+                    'patch_set': snap.get('patch_set'),
+                    'revision_sha': snap.get('revision_sha'),
+                    'base_sha': snap.get('base_sha'),
+                    'branch': snap.get('branch'),
+                    'lines': {unit['path']: snap['lines'][unit['path']]},
+                }
+
+                # Call model
+                try:
+                    report = model.review(
+                        cfg.get('model_url', ''),
+                        None,
+                        scoped_snap,
+                        model_name=cfg.get('model_name', ''),
+                        api_key=api_key,
+                        review_role=role,
+                        max_output_tokens=_MAX_OUTPUT,
+                    )
+                except model.GatewayError as e:
+                    # Re-raise gateway errors
+                    raise
+                except Exception:
+                    reasons.append(f'Model call failed for {ukey}')
+                    break
+
+                # Validate report
+                if not isinstance(report, dict) or report.get('complete') is not True:
+                    reasons.append(f'Report incomplete for {ukey}')
+                    break
+
+                # Process findings
+                raw_findings = report.get('findings', [])
+                if not isinstance(raw_findings, list):
+                    reasons.append(f'Invalid findings format for {ukey}')
+                    break
+
+                unit_findings: list[dict[str, Any]] = []
+                unit_valid = True
+                for mf in raw_findings:
+                    if not _validate_finding(mf, snap):
+                        unit_valid = False
+                        reasons.append(f'Invalid finding in {ukey}')
+                        break
+                    # Use trusted templates, not model text
+                    finding = {
+                        'rule_id': mf.get('rule_id'),
+                        'severity': mf.get('severity'),
+                        'path': mf.get('path'),
+                        'line': mf.get('line'),
+                        'quote': mf.get('quote'),
+                        'explanation': _trusted_explanation(mf.get('rule_id', ''), mf.get('severity', '')),
+                        'suggestion': _trusted_suggestion(mf.get('rule_id', '')),
+                    }
+                    unit_findings.append(finding)
+
+                if not unit_valid:
+                    break
+
+                # Mark unit done
+                units_done[ukey] = True
+                checks['units_done'] = units_done
+
+                # Store finding hashes (not full text)
+                finding_hashes = []
+                for f in unit_findings:
+                    h = hashlib.sha256(f'{f["rule_id"]}:{f["path"]}:{f["line"]}:{f["severity"]}'.encode()).hexdigest()[:16]
+                    finding_hashes.append(h)
+                checks['unit_findings'][ukey] = finding_hashes
+
+                all_findings.extend(unit_findings)
+
+                # Save checks after successful unit
+                try:
+                    _save_checks(cfg, checks)
+                except Exception:
+                    reasons.append('Failed to persist checks after unit')
+                    break
+
+            if reasons:
+                break
+
+    # Check deadline again before final decision
+    if not _check_deadline(checks):
+        reasons.append('Deadline exceeded before final decision')
+
+    # Check for independent review needs
+    # Files with P0/P1 findings or TECH_REVIEW need independent review
+    needs_independent = set()
+    for f in all_findings:
+        if f.get('severity') in ('P0', 'P1') or f.get('rule_id') == 'TECH_REVIEW':
+            path = f.get('path')
+            if path:
+                needs_independent.add(path)
+
+    # Run independent reviews for flagged files
+    for path in sorted(needs_independent):
+        indep_key = _unit_key(path, 'independent')
+        if indep_key in units_done:
+            continue
+
+        if not _check_deadline(checks):
+            reasons.append('Deadline exceeded during independent review')
+            break
+
+        # Find the unit for this path
+        unit = None
+        for u in units:
+            if u['path'] == path:
+                unit = u
+                break
+        if unit is None:
+            continue
+
+        if not _reserve(cfg, checks, unit):
+            reasons.append('Budget exhausted for independent review')
+            break
+
+        try:
+            _save_checks(cfg, checks)
+        except Exception:
+            reasons.append('Failed to persist checks for independent review')
+            break
+
+        scoped_snap = {
+            'instance': snap.get('instance'),
+            'project': snap.get('project'),
+            'change': snap.get('change'),
+            'patch_set': snap.get('patch_set'),
+            'revision_sha': snap.get('revision_sha'),
+            'base_sha': snap.get('base_sha'),
+            'branch': snap.get('branch'),
+            'lines': {path: snap['lines'][path]},
+        }
+
+        try:
+            report = model.review(
+                cfg.get('model_url', ''),
+                None,
+                scoped_snap,
+                model_name=cfg.get('model_name', ''),
+                api_key=api_key,
+                review_role='independent',
+                max_output_tokens=_MAX_OUTPUT,
+            )
+        except model.GatewayError:
+            raise
+        except Exception:
+            reasons.append(f'Independent review failed for {path}')
+            break
+
+        if not isinstance(report, dict) or report.get('complete') is not True:
+            reasons.append(f'Independent review incomplete for {path}')
+            break
+
+        raw_findings = report.get('findings', [])
+        if not isinstance(raw_findings, list):
+            reasons.append(f'Invalid independent findings for {path}')
+            break
+
+        indep_findings: list[dict[str, Any]] = []
+        indep_valid = True
+        for mf in raw_findings:
+            if not _validate_finding(mf, snap):
+                indep_valid = False
+                reasons.append(f'Invalid independent finding for {path}')
+                break
+            finding = {
+                'rule_id': mf.get('rule_id'),
+                'severity': mf.get('severity'),
+                'path': mf.get('path'),
+                'line': mf.get('line'),
+                'quote': mf.get('quote'),
+                'explanation': _trusted_explanation(mf.get('rule_id', ''), mf.get('severity', '')),
+                'suggestion': _trusted_suggestion(mf.get('rule_id', '')),
+            }
+            indep_findings.append(finding)
+
+        if not indep_valid:
+            break
+
+        units_done[indep_key] = True
+        checks['units_done'] = units_done
+
+        # Check if independent agrees with main
+        main_keys = set()
+        for f in all_findings:
+            if f.get('path') == path:
+                main_keys.add((f.get('rule_id'), f.get('line')))
+        indep_keys = set()
+        for f in indep_findings:
+            indep_keys.add((f.get('rule_id'), f.get('line')))
+
+        if main_keys != indep_keys:
+            reasons.append(f'Independent review disagrees with main for {path}')
+
+        all_findings.extend(indep_findings)
+
+        try:
+            _save_checks(cfg, checks)
+        except Exception:
+            reasons.append('Failed to persist checks after independent review')
+            break
+
+    # Deduplicate
+    all_findings = _deduplicate_findings(all_findings)
+
+    # Determine verdict
+    has_blocking = _has_blocking_local(local_findings)
+    has_tech_review = any(f.get('rule_id') == 'TECH_REVIEW' for f in all_findings)
+    has_independent_disagree = any('Independent review disagrees' in r for r in reasons)
+
+    # Check if all units completed successfully
+    all_units_complete = all(
+        _unit_key(u['path'], r) in units_done
+        for u in units
+        for r in u['roles']
+    )
+
+    if has_blocking:
+        verdict = 'HOLD'
+        risk = 'HIGH'
+        if has_tech_review:
+            reasons.append('Pending tech reviews alongside confirmed violations')
+    elif not all_units_complete or has_tech_review or has_independent_disagree or reasons:
+        verdict = 'ESCALATE'
+        risk = 'HIGH'
+        if not all_units_complete:
+            reasons.append('Not all review units completed')
+        if has_tech_review:
+            reasons.append('Pending tech reviews require human review')
+        if has_independent_disagree:
+            reasons.append('Independent review disagreement')
+    else:
+        verdict = 'PASS'
+        risk = 'LOW'
+
+    return _build_result(verdict, risk, all_findings, reasons)
+
+
+def fallback(
+    cfg: dict[str, Any],
+    snap: dict[str, Any],
+    checks: dict[str, Any],
+    reason: str,
+) -> dict[str, Any]:
+    """Fallback when model is unavailable. Never returns PASS."""
+    if reason not in _VALID_REASONS:
+        reason = 'incomplete'
+
+    reasons: list[str] = [f'Fallback triggered: {reason}']
+    all_findings: list[dict[str, Any]] = []
+
+    # Run local checks
+    local_findings = _run_local_checks(snap)
+    all_findings.extend(local_findings)
+
+    # Restore matching evidence from checks
+    units_done = checks.get('units_done', {})
+    unit_findings = checks.get('unit_findings', {})
+    fp = _fingerprint(cfg, snap, checks)
+    stored_fp = checks.get('fingerprint')
+
+    if stored_fp == fp:
+        # Fingerprint matches - restore evidence
+        for ukey, hashes in unit_findings.items():
+            if ukey in units_done:
+                # Reconstruct findings from snapshot
+                parts = ukey.split('::')
+                if len(parts) == 2:
+                    path, role = parts
+                    lines_map = snap.get('lines', {})
+                    if isinstance(lines_map, dict) and path in lines_map:
+                        file_lines = lines_map[path]
+                        if isinstance(file_lines, dict):
+                            for ln, content in file_lines.items():
+                                # Check if this line has a stored finding
+                                # We only have hashes, so we can't reconstruct exact findings
+                                # Just note that evidence exists
+                                pass
+
+    # Check for blocking local findings
+    has_blocking = _has_blocking_local(local_findings)
+
+    if has_blocking:
+        verdict = 'HOLD'
+        risk = 'HIGH'
+    else:
+        verdict = 'ESCALATE'
+        risk = 'HIGH'
+
+    # Deduplicate
+    all_findings = _deduplicate_findings(all_findings)
+
+    return _build_result(verdict, risk, all_findings, reasons)
+
+
+最终仅输出一份严格合法 JSON 数组，每项仅两个字符串 before 和 after。before 必须精确匹配上面 shadow_review/analysis.py 唯一连续原文，按顺序替换，字面换行用 JSON 转义，保留缩进。用短定位句避免大段重复，禁止省略号，禁止额外文字。

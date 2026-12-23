@@ -1,0 +1,1 @@
+仅修改 control 里三处，保持其余保护。1. action in _VERDICT_ACTIONS 的开头若 job.mode 为 live 直接 ValueError，避免在正式模式锁影子结论。2. 将 elif action == "explain" 分支全部条件改为：结果为空则拒，非 live 且 human 为 None 则拒。解释无需 takeover。3. retry 不要求 job.human，移除 "retry requires confirmed intent" 的条件，保留所有其它保护。
