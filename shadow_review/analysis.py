@@ -438,7 +438,8 @@ def _check_snap_valid(cfg: dict, snap: dict) -> list[str]:
     for path in lines_map:
         if not isinstance(path, str):
             continue
-        if not any(path.endswith(ext) for ext in _AUTO_EXTS):
+        allowed_exts = _AUTO_EXTS + ('.xml',) if cfg.get('_with_context') is True else _AUTO_EXTS
+        if not any(path.endswith(ext) for ext in allowed_exts):
             reasons.append(f'Unsupported file type: {path}')
     # Check risk patterns
     risk_patterns = cfg.get('risk_patterns', [])
@@ -470,6 +471,9 @@ def assess(
 ) -> dict[str, Any]:
     """Assess a snapshot for review. Returns result dict."""
     if cfg.get('review_profile') == 'slow':
+        if cfg.get('context_dir'):
+            from . import context_review
+            return context_review.assess(cfg, snap, checks, api_key)
         from . import efficient
         return efficient.assess(cfg, snap, checks, api_key)
 
@@ -861,6 +865,9 @@ def fallback(
 ) -> dict[str, Any]:
     """Fallback when model is unavailable. Never returns PASS."""
     if cfg.get('review_profile') == 'slow':
+        if cfg.get('context_dir'):
+            from . import context_review
+            return context_review.fallback(cfg, snap, checks, reason)
         from . import efficient
         return efficient.fallback(cfg, snap, checks, reason)
 

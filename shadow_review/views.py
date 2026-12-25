@@ -289,6 +289,26 @@ function pageDetail(el,id){
           rdl.appendChild(h("dt",{},kv[0]));rdl.appendChild(h("dd",{},String(kv[1])));
         });
         detailB.appendChild(rdl);
+        if(res.context_summary){
+          var cs=res.context_summary;
+          var csParts=['调用链上下文'];
+          if(cs.groups!=null)csParts.push('分组数 '+cs.groups);
+          if(cs.nodes!=null)csParts.push('片段数 '+cs.nodes);
+          if(cs.bytes!=null)csParts.push('UTF-8字节数 '+cs.bytes);
+          detailB.appendChild(h('p',{style:'margin:8px 0;font-size:13px;color:#555'},csParts.join('，')));
+          var gateReasons=[];
+          var gateMap={ambiguous:'歧义',unresolved:'未解析',truncated:'已截断',dynamic:'动态',sensitive:'敏感',depth_limit:'深度限制',no_anchor:'无锚点',risk_pattern:'风险模式',xml_change:'XML变更',removed_lines:'已删除行'};
+          var gateKeys=['ambiguous','unresolved','truncated','dynamic','sensitive','depth_limit','no_anchor','risk_pattern','xml_change','removed_lines'];
+          gateKeys.forEach(function(gk){if(Array.isArray(cs.gates)&&cs.gates.indexOf(gk)>=0)gateReasons.push(gateMap[gk]||gk)});
+          if(gateReasons.length){
+            var gateBox=h('div',{class:'findings'});
+            gateBox.appendChild(h('strong',{},'门禁原因'));
+            var gateUl=h('ul',{style:'margin-top:6px;padding-left:18px'});
+            gateReasons.forEach(function(gr){gateUl.appendChild(h('li',{},gr))});
+            gateBox.appendChild(gateUl);
+            detailB.appendChild(gateBox);
+          }
+        }
         if(res.findings&&res.findings.length){
           var fl=h("div",{class:"findings"});
           fl.appendChild(h("strong",{},"发现摘要"));

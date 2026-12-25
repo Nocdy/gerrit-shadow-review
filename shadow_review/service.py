@@ -41,6 +41,7 @@ _CFG_OPTIONAL = frozenset({
     "executor_url", "evidence_ttl_seconds",
     "review_profile", "model_stream", "model_timeout_seconds",
     "model_output_tokens", "batch_files", "batch_bytes",
+    "context_dir", "context_depth", "context_nodes", "context_bytes",
 })
 
 _CFG_ALL = _CFG_REQUIRED | _CFG_OPTIONAL
@@ -76,6 +77,7 @@ _TYPE_MAP: dict[str, type | tuple[type, ...]] = {
     "review_profile": str, "model_stream": bool,
     "model_timeout_seconds": int, "model_output_tokens": int,
     "batch_files": int, "batch_bytes": int,
+    "context_dir": str, "context_depth": int, "context_nodes": int, "context_bytes": int,
 }
 
 _DEFAULTS: dict[str, Any] = {
@@ -280,6 +282,24 @@ def _validate_cfg(raw: dict) -> dict:
                 raise ValueError(f"{key}: must be a true integer")
             if v < lo or v > hi:
                 raise ValueError(f"{key} must be in {lo}..{hi}")
+
+    if any(k in cfg for k in ("context_dir", "context_depth", "context_nodes", "context_bytes")):
+        if cfg.get("review_profile") != "slow":
+            raise ValueError("context options require review_profile slow")
+        cd = cfg.get("context_dir")
+        if not cd or not isinstance(cd, str) or not cd.startswith("/") or "\x00" in cd:
+            raise ValueError("context_dir must be a non-empty absolute path without NUL")
+        for key, lo, hi in (
+            ("context_depth", 1, 8),
+            ("context_nodes", 1, 24),
+            ("context_bytes", 256, 32768),
+        ):
+            if key in cfg:
+                v = cfg[key]
+                if type(v) is not int:
+                    raise ValueError(f"{key}: must be a true integer")
+                if v < lo or v > hi:
+                    raise ValueError(f"{key} must be in {lo}..{hi}")
 
     return cfg
 

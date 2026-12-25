@@ -1,0 +1,14 @@
+慢模型依赖上下文独立核验
+调用入口为 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.:tests python3 -B -；下列结果来自同一次执行，使用 ChainTests.setUp、context_index.build、ChainTests._run_assess 与 context_walk.walk。全部索引和代码样例仅在容器临时目录，模型使用模拟返回。
+样例：Controller.java 第5行为唯一变更，对 SQLite 支持源码 ServiceImpl.java 的修改均同步重算 SHA-256。字节测量使用两份独立文件组的四个实际传入模型函数的快照，比较 compact.user 及紧凑序列化 context 数组的 UTF-8 长度。循环使用三个不同名称的定义和引用。
+指纹：单 Java 文件，初始 PASS/2 次，未改回放 PASS/0 次；不改 SHA 和差异，仅修改支持文件并重算 digest，旧检查点 ESCALATE 0 ['corrupted checkpoint state'] ；新检查点 PASS/2 次，指纹已改变。
+分批： context_bytes 1664 ；两组、主/独立各一请求：上下文 [1664, 1664, 1664, 1664] 完整用户消息 [2165, 2165, 2181, 2181] 原因 ['xml_change']
+分批： context_bytes 1663 ；两组、主/独立各一请求：上下文 [1497, 1497, 1502, 1502] 完整用户消息 [1998, 1998, 2019, 2019] 原因 ['xml_change', 'truncated']
+分批： batch_bytes 2181 ；两组、主/独立各一请求：上下文 [1664, 1664, 1664, 1664] 完整用户消息 [2165, 2165, 2181, 2181] 原因 ['xml_change']
+分批： batch_bytes 2180 ；两组、主/独立各一请求：上下文 [1664, 1664, 1502, 1502] 完整用户消息 [2165, 2165, 2019, 2019] 原因 ['xml_change', 'truncated']
+分批： context_bytes 450 ；两组、主/独立各一请求：上下文 [423, 423, 367, 367] 完整用户消息 [924, 924, 884, 884] 原因 ['xml_change', 'truncated']
+分批： batch_bytes 950 ；两组、主/独立各一请求：上下文 [423, 423, 367, 367] 完整用户消息 [924, 924, 884, 884] 原因 ['xml_change', 'truncated']
+敏感标记：支持方法包含合成 password 赋值；两角色载荷与结果、检查点均无该值。 ESCALATE ['sensitive']
+敏感漏检探针：把支持方法的字段从 password 改为 token，其余不变；模拟值进入两个角色载荷 [False, False] 结果 ESCALATE ['sensitive']
+循环 1→2→3→1：节点上限 3 访问 [1, 2, 3] 原因 []
+循环 1→2→3→1：节点上限 2 访问 [1, 2] 原因 ['truncated']

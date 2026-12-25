@@ -99,7 +99,7 @@ def process(cfg, db, client, change, api_key=None):
             job = db.save(job)
             return job
 
-        if job.get("result") and job["state"] in ("WAITING_CI", "REVIEWING"):
+        if job.get("result") and job["state"] in ("WAITING_CI", "REVIEWING") and not eff.get("context_dir"):
             result = job["result"]
         else:
             job["state"] = "REVIEWING"

@@ -1,0 +1,181 @@
+只返回一个完整的 Python 3.12 源码围栏，禁止工具调用，不要探索或读取磁盘。仅使用标准库。
+
+--- /root/jobs/graph3.rejected ---
+"""shadow_review/context_graph.py — resolve(cfg, snap, groups) -> (contexts, reasons)."""
+import json
+import os
+import re
+import sqlite3
+from pathlib import Path
+
+from .context_walk import walk
+from . import compact
+
+_SHA_RE = re.compile(r'^[0-9a-f]{40}$')
+_SENSITIVE = re.compile(
+    r'password|passwd|private\s*key|apiKey|api_key|access_token|secret|authorization|credential',
+    re.IGNORECASE)
+_MAX_BODY = 1024 * 1024
+_MAX_LINES = 12
+
+
+def _connect(ctx_dir, rev):
+    p = Path(ctx_dir) / f'{rev}.sqlite'
+    if p.is_symlink() or not p.is_file():
+        raise ValueError(f'not a regular file: {p}')
+    uri = p.as_uri() + '?mode=ro&immutable=1'
+    conn = sqlite3.connect(uri, uri=True)
+    conn.execute('PRAGMA query_only=ON')
+    conn.execute('PRAGMA trusted_schema=OFF')
+    return conn
+
+
+def _check_meta(conn, project, rev):
+    meta = dict(conn.execute('SELECT key, value FROM meta').fetchall())
+    if meta.get('format') != 'ctx1':
+        raise ValueError('bad format')
+    if meta.get('project') != project:
+        raise ValueError('project mismatch')
+    if meta.get('revision') != rev:
+        raise ValueError('revision mismatch')
+
+
+def _load_files(conn, paths):
+    """Read files table; recompute SHA-256 for every path (changed or not)."""
+    cache = {}
+    for path in paths:
+        row = conn.execute(
+            'SELECT body, digest FROM files WHERE path=?', (path,)).fetchone()
+        if row is None:
+            continue
+        body, digest = row
+        if len(body.encode('utf-8')) > _MAX_BODY:
+            raise ValueError(f'body exceeds 1 MiB: {path}')
+        if digest != __import__('hashlib').sha256(body.encode('utf-8')).hexdigest():
+            raise ValueError(f'digest mismatch: {path}')
+        cache[path] = body.split('\n')
+    return cache
+
+
+def _validate_lines(snap_lines, cache):
+    """Check every {line_str: text} in snap['lines'] against 1-based source."""
+    for path, line_map in snap_lines.items():
+        lines = cache.get(path)
+        if lines is None:
+            raise ValueError(f'no source for {path}')
+        for ln_str, expected in line_map.items():
+            idx = int(ln_str)
+            if idx < 1 or idx > len(lines) or lines[idx - 1] != expected:
+                raise ValueError(f'line mismatch {path}:{ln_str}')
+
+
+def _find_node(conn, path, line):
+    return conn.execute(
+        'SELECT id, path, start, end, symbol FROM nodes '
+        'WHERE path=? AND start<=? AND end>=? '
+        'ORDER BY end-start, id LIMIT 1', (path, line, line)).fetchone()
+
+
+def _window(lines, start, end, first_change):
+    """Return (start, end, truncated) capped at _MAX_LINES."""
+    if end - start + 1 <= _MAX_LINES:
+        return start, end, False
+    lo = max(1, first_change - _MAX_LINES + 1)
+    hi = lo + _MAX_LINES - 1
+    if hi > end:
+        hi = end
+        lo = max(start, hi - _MAX_LINES + 1)
+    return lo, hi, True
+
+
+def resolve(cfg, snap, groups):
+    project = cfg['project']
+    if not project:
+        raise ValueError('empty project')
+    rev = snap['revision_sha']
+    if not _SHA_RE.fullmatch(rev):
+        raise ValueError('invalid revision_sha')
+
+    conn = _connect(cfg['context_dir'], rev)
+    try:
+        _check_meta(conn, project, rev)
+
+        all_paths = sorted({p for g in groups for p in g})
+        cache = _load_files(conn, all_paths)
+        _validate_lines(snap.get('lines', {}), cache)
+
+        seeds = sorted({(p, int(ln)) for g in groups for p in g
+                        for ln in snap.get('lines', {}).get(p, {})})
+        seed_paths = sorted({p for p, _ in seeds}) if seeds else []
+        visits, issues = walk(conn, seed_paths,
+                              cfg.get('context_depth', 4),
+                              cfg.get('context_nodes', 8))
+
+        reasons = list(issues)
+        contexts = []
+
+        for group in groups:
+            group_ctx = []
+            group_bytes = cfg.get('context_bytes', 4096)
+            batch_bytes = cfg.get('batch_bytes', 8192)
+
+            for path in group:
+                line_map = snap.get('lines', {}).get(path, {})
+                for ln_str in line_map:
+                    line = int(ln_str)
+                    node = _find_node(conn, path, line)
+                    if node is None:
+                        reasons.append('no_anchor')
+                        continue
+                    nid, npath, nstart, nend, nsym = node
+                    if _SENSITIVE.search(nsym or '') or _SENSITIVE.search(npath):
+                        reasons.append('sensitive')
+                        continue
+                    src_lines = cache.get(npath, [])
+                    if not src_lines:
+                        continue
+                    w_start, w_end, trunc = _window(
+                        src_lines, nstart, nend, line)
+                    text = '\n'.join(src_lines[w_start - 1:w_end])
+                    if _SENSITIVE.search(text):
+                        reasons.append('sensitive')
+                        continue
+                    entry = {
+                        'path': npath, 'start': w_start, 'end': w_end,
+                        'symbol': nsym, 'via': 'walk', 'direction': 'in',
+                        'depth': 1, 'text': text,
+                    }
+                    if trunc:
+                        entry['truncated'] = True
+
+                    # context_bytes check
+                    candidate = group_ctx + [entry]
+                    if len(json.dumps(candidate, ensure_ascii=False)
+                           .encode('utf-8')) > group_bytes:
+                        reasons.append('truncated')
+                        continue
+
+                    # batch_bytes check
+                    group_lines = {p: snap['lines'].get(p, {}) for p in group}
+                    packed = compact.user(
+                        {'lines': group_lines, 'context': candidate})
+                    if len(packed.encode('utf-8')) > batch_bytes:
+                        reasons.append('truncated')
+                        continue
+
+                    group_ctx.append(entry)
+
+            contexts.append(group_ctx)
+
+        return contexts, sorted(set(reasons))
+    finally:
+        conn.close()
+
+仅输出一整个完整可直接替换的 shadow_review/context_graph.py（保留前面所有已有 helper函数，从def resolve开始完全重写）。问题是传入了文件名而非整数节点ID且从未消费visits！正确步骤：
+- project非空且等于snap['project']，校验sha，connect和check_meta，按snap['lines']全部path调用_load_files并_validate_lines，finally close。_window的lo不得小于start。
+- reasons=[]，contexts=[]。对每一个 group 单独做以下步骤：
+1. group_lines = 仅本组path到 snap['lines'][path] 的字典。遍历group_lines所有path的每个行号ln，用_find_node查到的元组第一项即整数ID，将其加入本组 seeds集合，如无节点reasons添加'no_anchor'。
+2. visits,issues=walk(conn,sorted(seeds),cfg.get('context_depth',4),cfg.get('context_nodes',8))。把issues合入reasons。walk内部已实现，不要自己写walk。visits是四元组列表！
+3. group_ctx=[]。只对 for nid, via, direction, depth in visits 循环，执行 SELECT path, start, end, symbol FROM nodes WHERE id=? 读取每一个实际访问的节点，若path不在cache则cache.update(_load_files(conn,[path]))，使用cache[path]拿源文件，校验1<=start<=end<=len(lines)，缺失直接raise ValueError。取该节点范围内第一条本组变更行或start作为first_change，调用_window，若截断reasons加'truncated'。源文件窗口、path、symbol、via如有_SENSITIVE跳过节点并加'sensitive'。entry只包含 path,start,end,symbol,via,direction,depth,text（对应窗口原文），来自visits，绝不能硬编码方向。保留现有的group_bytes和batch_bytes检查，使用紧凑JSON ensure_ascii=False，超限不加入且加'truncated'。每个group末尾将group_ctx加入contexts。最后返回 contexts,sorted(set(reasons))。
+注意：不要返回补丁，完整源码。必须使用 walk 结果。import hashlib普通写法。
+文件名 shadow_review/context_graph.py。不存在任何待探索项目文件。不要解释，不要工具，只输出一个完整的python代码块。

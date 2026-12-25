@@ -1,0 +1,19 @@
+仅做精确局部修改，只返回一个非空JSON数组，每项含 before 和 after 两字符串。所有上下文已给，无工具。
+
+--- pyproject.toml ---
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gerrit-shadow-review"
+version = "0.3.0"
+description = "Gerrit shadow and gated code review service"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["shadow_review*"]
+
+仅项目版本号0.3.0改为0.4.0。
+每个before是输入的唯一原样短片段，含缩进和换行，不重写其他地方。只输出一组JSON数组。

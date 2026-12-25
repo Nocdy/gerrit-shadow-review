@@ -1,0 +1,6 @@
+CI pending WAITING_CI PASS [] role calls 2
+wire evidence confirmed, original IDs only, no excerpts in job or checks
+CI success index available True => SHADOW_DONE PASS additional model requests? False Gerrit posts 0
+CI pending WAITING_CI PASS [] role calls 2
+wire evidence confirmed, original IDs only, no excerpts in job or checks
+CI success index available False => SHADOW_DONE ESCALATE additional model requests? False Gerrit posts 0

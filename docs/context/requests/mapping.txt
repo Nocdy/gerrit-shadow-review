@@ -1,0 +1,8 @@
+只返回一个完整的 Python 3.12 源码围栏，禁止工具调用，不要探索或读取磁盘。仅使用标准库。
+
+开发 shadow_review/data_symbols.py。约定 scan(path: str, text: str) -> list[dict]。每个符号节点的字段必须为 symbol:str（供日志定位的符号名，无源代码），start:int,end:int (一基闭区间，准确定位对应方法或语句)，defs:list[str]（定义别名），refs:list[str]（引用），uncertain:bool（无法静态解析的明确风险时 True）。同一节点各自去重并排序。关系按完全一致的键自动连接 refs 到 defs，支持反向。键规范：type:全限定类名、call:全限定类名.方法名、bean:beanId、sql:小写表名、resource:文件名.sql。不要输出任何普通日志，不读写文件。
+实现 XML 和独立 .sql 的 scan。XML 使用标准库 expat 安全解析，利用 CurrentLineNumber 正确覆盖多行标签、命名空间和嵌套，禁止联网、外部实体及实体展开，允许常见 MyBatis PUBLIC DOCTYPE 但不加载，拒绝自定义 ENTITY。解析异常抛 ValueError；非相关XML返回空列表。必须覆盖：
+1. MyBatis <mapper namespace="com.acct.OrderMapper"> 下 select/update/insert/delete/sql/resultMap 的 id 定义 call:com.acct.OrderMapper.load 等，include refid 与 resultMap 属性同命名空间或全限定绑定，动态标签内部 SQL 提取 from/join/update/into 后的表名引用 sql:小写表名。含原始 ${...} 动态替换标记 uncertain，#{...}正常。每个语句是一节点，嵌套SQL片段保持在父节点中。
+2. Spring XML <bean id="..." class="com.x.Service"> 定义 bean:id 和 name 别名，引用 type:类FQN、嵌套 property ref、constructor-arg ref、<ref bean>、命名空间 p:xxx-ref 和 classpath:***.sql 资源。import resource 仅本地符号，不打开。允许区分多个bean，定位id所在行，不为XML根捏造无关关系。
+3. .sql 按多行语句或简单分号切分保留行号，资源键 resource:basename.sql，CREATE TABLE 和 ALTER TABLE 定义 sql:小写表名；DML 引用表名。识别简单 schema.table 与引号，SQL注释不构造关系。缺少可识别目标时保守。不要执行SQL。输出约180行以内。
+文件名 shadow_review/data_symbols.py。不存在任何待探索项目文件。不要解释，不要工具，只输出一个完整的python代码块。

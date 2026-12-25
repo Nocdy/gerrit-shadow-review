@@ -1,0 +1,620 @@
+{
+  "base": "fa0a078f49f543d99bc23a7e49f62f0003c12f58",
+  "files": [
+    {
+      "target": "pyproject.toml",
+      "sha256": "dc91cd835316187ddbd44a7d0f7843f880c410dca3839736ac563847ac5fec19",
+      "base_sha256": "4a9b2556c7429605ed5258f6f8784f301563b6122234ec91667a979293520e87",
+      "steps": [
+        {
+          "target": "pyproject.toml",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51fa5471ffeGhkFD6ChotQDuK",
+          "version": "2.5.1",
+          "input_sha256": "4a9b2556c7429605ed5258f6f8784f301563b6122234ec91667a979293520e87",
+          "output_sha256": "dc91cd835316187ddbd44a7d0f7843f880c410dca3839736ac563847ac5fec19",
+          "prompt_sha256": "d3c67c507b64db161c9a03efb38c5e378769718a138ce4aa16fa581b75a4d9d1",
+          "prompt": "version.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/analysis.py",
+      "sha256": "657e7a27d616a240d4e64f2af2067a6f2900d77c411536b1c4f9bb5300395315",
+      "base_sha256": "48408fa062564ab23a621cfbf42ebe83a7725e19ad918759a220e3d5ef0d64a9",
+      "steps": [
+        {
+          "target": "shadow_review/analysis.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51fa1503ffeVK3TugtDa96zCx",
+          "version": "2.5.1",
+          "input_sha256": "48408fa062564ab23a621cfbf42ebe83a7725e19ad918759a220e3d5ef0d64a9",
+          "output_sha256": "657e7a27d616a240d4e64f2af2067a6f2900d77c411536b1c4f9bb5300395315",
+          "prompt_sha256": "7216598b0d2596478025a86512e2a5d1fbe9a66d38fd3c91742f768397d6b410",
+          "prompt": "analysis.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/compact.py",
+      "sha256": "2058a7b62f9939242600120ce306558dfb4ec943f89268e71d97ee66498414a9",
+      "base_sha256": "538160f74c73882511a70b0c73dc843ee1b5306172e984ac615c329036af9212",
+      "steps": [
+        {
+          "target": "shadow_review/compact.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51fc5221ffeLafCkOxcISM7yO",
+          "version": "2.5.1",
+          "input_sha256": "538160f74c73882511a70b0c73dc843ee1b5306172e984ac615c329036af9212",
+          "output_sha256": "2058a7b62f9939242600120ce306558dfb4ec943f89268e71d97ee66498414a9",
+          "prompt_sha256": "dc3bf52377fc98a66dc9688f2aaa8d47dbfb14fa8cc799b722a018fd69d65d92",
+          "prompt": "compact.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/console.py",
+      "sha256": "76b3fc7dd4c905ed835ebecced3260f68e610dcd844198c11adc7fd3cccbfe63",
+      "base_sha256": "7e8c5792de46b1c363f9c4aeed36da19500a35f1656ac76ac0663deb43a6f08a",
+      "steps": [
+        {
+          "target": "shadow_review/console.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51ed06c5ffeP80mJdRjirii4G",
+          "version": "2.5.1",
+          "input_sha256": "7e8c5792de46b1c363f9c4aeed36da19500a35f1656ac76ac0663deb43a6f08a",
+          "output_sha256": "76b3fc7dd4c905ed835ebecced3260f68e610dcd844198c11adc7fd3cccbfe63",
+          "prompt_sha256": "7d21d0f43fc88d7f9c2a3f9b17b3fb44117ecb969420db3806886a99993daf60",
+          "prompt": "ctxconsole.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/context_graph.py",
+      "sha256": "d3dfd13870e61aeae5431e3ad941730f2bbfb16fa4c35c29e987d9f81d58e045",
+      "base_sha256": null,
+      "steps": [
+        {
+          "target": "shadow_review/context_graph.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "file_author",
+          "session": "ses_d51f2fea5ffesvz18qmOVOFzBr",
+          "version": "2.5.1",
+          "input_sha256": null,
+          "output_sha256": "70bdf5431ed083c2beca8122e47c411c096c132f5c2eb7172d46682a601b3995",
+          "prompt_sha256": "c00dafd2c4b39232ce446860a548d1e5806ff9310046945c835eef0128c588fa",
+          "prompt": "graph4.txt"
+        },
+        {
+          "target": "shadow_review/context_graph.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f10bb2ffehJZMUu87D54LuB",
+          "version": "2.5.1",
+          "input_sha256": "70bdf5431ed083c2beca8122e47c411c096c132f5c2eb7172d46682a601b3995",
+          "output_sha256": "5c4af04bdeb7a3fad07d421564782ac01ee6a4da07f2d70d140f832958ee4b60",
+          "prompt_sha256": "975e6f9a082bf0aa92a233b7db7a6401726fa678622ee47364f57a92ca602fd8",
+          "prompt": "grsec.txt"
+        },
+        {
+          "target": "shadow_review/context_graph.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f04f89ffeZVIzK55iD1GpyU",
+          "version": "2.5.1",
+          "input_sha256": "5c4af04bdeb7a3fad07d421564782ac01ee6a4da07f2d70d140f832958ee4b60",
+          "output_sha256": "e3d5cf44e07b3e2ddb152511826d08535654492f06077b35b3c6138a6b73909a",
+          "prompt_sha256": "8eecc09ff8bffa3ec5e91e6c876c98649599dbceff484e3e892d1cab46ef2aa7",
+          "prompt": "grnode.txt"
+        },
+        {
+          "target": "shadow_review/context_graph.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51ed693cffe9WYAu55vEaQ13K",
+          "version": "2.5.1",
+          "input_sha256": "e3d5cf44e07b3e2ddb152511826d08535654492f06077b35b3c6138a6b73909a",
+          "output_sha256": "a462227ac90d0976bedcca3c8604705996dc357d58a1d775be531fac1b93d616",
+          "prompt_sha256": "eba1528e0b30877ddae3b4e044a7eec60647af765f65fc0a8cf9e1d9dfa80010",
+          "prompt": "secrets.txt"
+        },
+        {
+          "target": "shadow_review/context_graph.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51eb3330ffeFa3SEbB0nmYpFc",
+          "version": "2.5.1",
+          "input_sha256": "a462227ac90d0976bedcca3c8604705996dc357d58a1d775be531fac1b93d616",
+          "output_sha256": "d3dfd13870e61aeae5431e3ad941730f2bbfb16fa4c35c29e987d9f81d58e045",
+          "prompt_sha256": "8bc621c8698792f4f87d7e79fa672b44c95c2b4e2c0192362c12059c2d378570",
+          "prompt": "regsafe.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/context_index.py",
+      "sha256": "da8509e38c0f78a7cedb6ee2d88ab4f540563f61c4954f266780ae192e5e9984",
+      "base_sha256": null,
+      "steps": [
+        {
+          "target": "shadow_review/context_index.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "file_author",
+          "session": "ses_d51fa51e1ffeUAu3bmj2sY9mby",
+          "version": "2.5.1",
+          "input_sha256": null,
+          "output_sha256": "71abb53c14c6431a217d5c261d2b4d0f22b10f9a0d3554b327b2953c21b0b3e1",
+          "prompt_sha256": "15c64e935500da793f31a7599b069994392419bbd0da7b587d873a9ab76daa4a",
+          "prompt": "builder.txt"
+        },
+        {
+          "target": "shadow_review/context_index.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f838fbffeMS7kIGAIMH5c2N",
+          "version": "2.5.1",
+          "input_sha256": "71abb53c14c6431a217d5c261d2b4d0f22b10f9a0d3554b327b2953c21b0b3e1",
+          "output_sha256": "ab8dd841daddedd861cd67ed7d0cfbc1eefb835de55d351ead9be914cbd409ea",
+          "prompt_sha256": "cc69ce93f86cb8a93fd7e4de2fa1bc4c118c4f1bed2daf760396b7e699eb7d42",
+          "prompt": "indexfix.txt"
+        },
+        {
+          "target": "shadow_review/context_index.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51eeb685ffeiXkehrLWzXLP0Q",
+          "version": "2.5.1",
+          "input_sha256": "ab8dd841daddedd861cd67ed7d0cfbc1eefb835de55d351ead9be914cbd409ea",
+          "output_sha256": "da8509e38c0f78a7cedb6ee2d88ab4f540563f61c4954f266780ae192e5e9984",
+          "prompt_sha256": "7d75aa96f9e9ba90074dabcc52da754909fddd81eafdb8abf11c28fb00a699c0",
+          "prompt": "prefilter.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/context_review.py",
+      "sha256": "2e04815f290e5a61242e88a04aef1068398cda846e74b1291880fcf63df30701",
+      "base_sha256": null,
+      "steps": [
+        {
+          "target": "shadow_review/context_review.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "file_author",
+          "session": "ses_d51f9e925ffegYLgeRzG3GF9cG",
+          "version": "2.5.1",
+          "input_sha256": null,
+          "output_sha256": "1a5f0c76d808547bd9031e017a95a344cef18d6f8f88fb048283bf64ee936e63",
+          "prompt_sha256": "48ea91d77317cdf18c5b7717f4e20884811c94fd0cda9e0a5c65b81108edf2c9",
+          "prompt": "wrapper.txt"
+        },
+        {
+          "target": "shadow_review/context_review.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f897abffeOQhlufrGAanwn8",
+          "version": "2.5.1",
+          "input_sha256": "1a5f0c76d808547bd9031e017a95a344cef18d6f8f88fb048283bf64ee936e63",
+          "output_sha256": "2e04815f290e5a61242e88a04aef1068398cda846e74b1291880fcf63df30701",
+          "prompt_sha256": "b948fbe1594b42ef3885b5d18eeba227bcd762b93f7c7bf234c93e14506b44d8",
+          "prompt": "wrapfix.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/context_walk.py",
+      "sha256": "913f5236760e84530c37ae5f026a3f5005fc6d68eed8cc38afc1039925616063",
+      "base_sha256": null,
+      "steps": [
+        {
+          "target": "shadow_review/context_walk.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "file_author",
+          "session": "ses_d51f2045fffemShC44kLqKhEGl",
+          "version": "2.5.1",
+          "input_sha256": null,
+          "output_sha256": "d2a16d47955a05610364aada51d7255731b46e2dddfe7983d211a469ad08e230",
+          "prompt_sha256": "cd9c44135219b9b565ac822348611eee4b31a558ce5fcf974501ba324103f03e",
+          "prompt": "walk2.txt"
+        },
+        {
+          "target": "shadow_review/context_walk.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f0e833ffeMyFY0QEFVi9Z9I",
+          "version": "2.5.1",
+          "input_sha256": "d2a16d47955a05610364aada51d7255731b46e2dddfe7983d211a469ad08e230",
+          "output_sha256": "913f5236760e84530c37ae5f026a3f5005fc6d68eed8cc38afc1039925616063",
+          "prompt_sha256": "4f190d1241707c129f113c7e53dcc8c449979974f5d086ff7670fd27692133b6",
+          "prompt": "fan.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/data_symbols.py",
+      "sha256": "b54f0e90e675f645130dd3cddb89c1516f51812aa523bda606168e4d80fff6c8",
+      "base_sha256": null,
+      "steps": [
+        {
+          "target": "shadow_review/data_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "file_author",
+          "session": "ses_d51feda61ffeIj6S96spiB4Kgm",
+          "version": "2.5.1",
+          "input_sha256": null,
+          "output_sha256": "1d145ac8bcb3bce140f3add90a252bbb0f64b082d94f7fb53f73beadc3fb4bd7",
+          "prompt_sha256": "48e41f5d4baa5d55486ba6ff669c2afe0c6702788611b1956731f062680314a1",
+          "prompt": "mapping.txt"
+        },
+        {
+          "target": "shadow_review/data_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f58475ffenZvzYVjQesZ61k",
+          "version": "2.5.1",
+          "input_sha256": "1d145ac8bcb3bce140f3add90a252bbb0f64b082d94f7fb53f73beadc3fb4bd7",
+          "output_sha256": "2786a8efb24f23cb39a5ce4d0f87cefd6033211e33cb901b8c0ce7232b068bf0",
+          "prompt_sha256": "fd1706f12715c67e5eb0ffe31bdb08fbc307cb4fb1613d80419876d115ff63a6",
+          "prompt": "dfix.txt"
+        },
+        {
+          "target": "shadow_review/data_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f1b1d4ffetGtDiOCIZoSFki",
+          "version": "2.5.1",
+          "input_sha256": "2786a8efb24f23cb39a5ce4d0f87cefd6033211e33cb901b8c0ce7232b068bf0",
+          "output_sha256": "0c3a518c006daf7a590e7595d0627642d012786d0048d413dba9fc858b618d29",
+          "prompt_sha256": "32fe262aa9b567d372897a6bea09d30980fa2f38df5158f995ff756bc8e74fd0",
+          "prompt": "datum.txt"
+        },
+        {
+          "target": "shadow_review/data_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f01c9dffe3twkvxaKh6THKA",
+          "version": "2.5.1",
+          "input_sha256": "0c3a518c006daf7a590e7595d0627642d012786d0048d413dba9fc858b618d29",
+          "output_sha256": "a60b00db0ff0c662e6687f7d5046e6e88971104564281d1ad5a87b2416d97bcc",
+          "prompt_sha256": "28a198ae010fba8a28df7cc86158e8a34941f9cb13278c4d2ca7d8280d3362a7",
+          "prompt": "dataedge.txt"
+        },
+        {
+          "target": "shadow_review/data_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51ed55c5ffeEzQPIbeU40aWTU",
+          "version": "2.5.1",
+          "input_sha256": "a60b00db0ff0c662e6687f7d5046e6e88971104564281d1ad5a87b2416d97bcc",
+          "output_sha256": "7503287fac33f8828cfdb22e9ac2e358ed54d9c560de6a84ea82f274543d4037",
+          "prompt_sha256": "d2dd465e0fee1cdc530084e785c2fad3600172836392fe0e020f1da999a0c002",
+          "prompt": "xmlsplit.txt"
+        },
+        {
+          "target": "shadow_review/data_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51eca2d2ffeaOKBwINJJjGM2A",
+          "version": "2.5.1",
+          "input_sha256": "7503287fac33f8828cfdb22e9ac2e358ed54d9c560de6a84ea82f274543d4037",
+          "output_sha256": "b54f0e90e675f645130dd3cddb89c1516f51812aa523bda606168e4d80fff6c8",
+          "prompt_sha256": "363d464000fe579e83121114b563e219acfa016d84e68012fec13efbb62edb8c",
+          "prompt": "respath.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/efficient.py",
+      "sha256": "46363a571aaa959240eae33c1cdf53f477aa62fa763befbeeeb740b18bede7df",
+      "base_sha256": "0e428774fb2055ea4b5f275042e72896e0c188023c7c7c3ac3fdc24be3f805d0",
+      "steps": [
+        {
+          "target": "shadow_review/efficient.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51fb33beffe14DL7jeFZEhu3k",
+          "version": "2.5.1",
+          "input_sha256": "0e428774fb2055ea4b5f275042e72896e0c188023c7c7c3ac3fdc24be3f805d0",
+          "output_sha256": "46363a571aaa959240eae33c1cdf53f477aa62fa763befbeeeb740b18bede7df",
+          "prompt_sha256": "32a39574c55a24d789567f7240492bc5fb5c8ebd8a62157351f1492b790ccbcc",
+          "prompt": "efficient.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/engine.py",
+      "sha256": "9eebf8ee8f476722634bb4b44c83a76aa92146a81636258e428decf7b4193423",
+      "base_sha256": "36f10f9c2a402f3b4ab02ee2f8c5fd83786e7d51dff03f2d0a89ac9f63e84f16",
+      "steps": [
+        {
+          "target": "shadow_review/engine.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51fa0eaeffeDYbk1tFH3AicT8",
+          "version": "2.5.1",
+          "input_sha256": "36f10f9c2a402f3b4ab02ee2f8c5fd83786e7d51dff03f2d0a89ac9f63e84f16",
+          "output_sha256": "9eebf8ee8f476722634bb4b44c83a76aa92146a81636258e428decf7b4193423",
+          "prompt_sha256": "60f2f5f00e26f592afc2751041f37ba26cc0f0baa5d0c1cc46220f57ce5ed68f",
+          "prompt": "engine.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/gerrit.py",
+      "sha256": "3067b6ecb88159da6737ed03eb9340f108163812bdac72352ba95cf326d18433",
+      "base_sha256": "b8d55353342ace69ad0d75ae1d5ba5319754a8ec8e07add18434600bd421e07f",
+      "steps": [
+        {
+          "target": "shadow_review/gerrit.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f97e39ffebpYDSIIzQSIqCl",
+          "version": "2.5.1",
+          "input_sha256": "b8d55353342ace69ad0d75ae1d5ba5319754a8ec8e07add18434600bd421e07f",
+          "output_sha256": "3067b6ecb88159da6737ed03eb9340f108163812bdac72352ba95cf326d18433",
+          "prompt_sha256": "2a480adcd4341ab7674a997fe3796b7f0b733ccf88e0a847d7f38b24d8949e83",
+          "prompt": "removed.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/java_symbols.py",
+      "sha256": "353f834d2ca148ef06b3c492eb25d92e7c3b2d0d83e8ea763b12d573d3bac4d3",
+      "base_sha256": null,
+      "steps": [
+        {
+          "target": "shadow_review/java_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "file_author",
+          "session": "ses_d51f9463fffeELmLlgZYsdOMcn",
+          "version": "2.5.1",
+          "input_sha256": null,
+          "output_sha256": "7b6a6c707f89b8df264411b8879b71fa7db8de109acf7c0a29b6722bb8ab7f47",
+          "prompt_sha256": "c3b447007e1b762f490aef376f85026e8f25e824b4f34c2669adaf653cfa019d",
+          "prompt": "java2.txt"
+        },
+        {
+          "target": "shadow_review/java_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f470d6ffewCzgZGVlembRcB",
+          "version": "2.5.1",
+          "input_sha256": "7b6a6c707f89b8df264411b8879b71fa7db8de109acf7c0a29b6722bb8ab7f47",
+          "output_sha256": "1ebbcda5008268bd42dcd8d3af64f49a9258eb645cb135c0d360be81495b3cf3",
+          "prompt_sha256": "96c70ef0c54a5b8d2034919d2ce8d3a1227968cbf4ebaf769e383ef9f11a0bfc",
+          "prompt": "jf1.txt"
+        },
+        {
+          "target": "shadow_review/java_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f221f0ffegrjLthbrZGpIVE",
+          "version": "2.5.1",
+          "input_sha256": "1ebbcda5008268bd42dcd8d3af64f49a9258eb645cb135c0d360be81495b3cf3",
+          "output_sha256": "3f2df6085958cc9eba14f014aab9d63d41b23128607c04a8a6088e0aea74225f",
+          "prompt_sha256": "222be1150c3508d21c84bdf552f417a923608fc6a9a0b43b29a715a5120eb949",
+          "prompt": "jmore.txt"
+        },
+        {
+          "target": "shadow_review/java_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f03166ffe3T5cDg34ZJnZ63",
+          "version": "2.5.1",
+          "input_sha256": "3f2df6085958cc9eba14f014aab9d63d41b23128607c04a8a6088e0aea74225f",
+          "output_sha256": "0a23841c8d27c50b53ec8031cd8e5bf14d3a82c87e815c6cb46e05e8b2a90e6e",
+          "prompt_sha256": "151ee2919f073e40753540632582c8122037ebbaf1e3cb10a9957107137d62a2",
+          "prompt": "jbean.txt"
+        },
+        {
+          "target": "shadow_review/java_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51ed35cbffeUCFm4u2le0oUId",
+          "version": "2.5.1",
+          "input_sha256": "0a23841c8d27c50b53ec8031cd8e5bf14d3a82c87e815c6cb46e05e8b2a90e6e",
+          "output_sha256": "a1c93cd9cd85fbb72acf91d442c80c0d6538aa6713679715bc9742accb9852ff",
+          "prompt_sha256": "3d3eb81e0facb1738286bd6a81dc32efb755af23bd88678a43fb6d0d824c923d",
+          "prompt": "springname.txt"
+        },
+        {
+          "target": "shadow_review/java_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51eb1c95ffeA427mTPiMrdKm7",
+          "version": "2.5.1",
+          "input_sha256": "a1c93cd9cd85fbb72acf91d442c80c0d6538aa6713679715bc9742accb9852ff",
+          "output_sha256": "353f834d2ca148ef06b3c492eb25d92e7c3b2d0d83e8ea763b12d573d3bac4d3",
+          "prompt_sha256": "d3493052444cc9540fd18dd3fe477b791e0b70c1d1e5ecdb232d8db59b0f71ae",
+          "prompt": "javaguard.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/service.py",
+      "sha256": "5f3bdac08058630e1c8377a53c2554466d0b5ef137cb9d13ce91617793e55500",
+      "base_sha256": "518f2c2a81126e5a1d51d4b96f7ce2c83689970f915947fa396b593bacb78891",
+      "steps": [
+        {
+          "target": "shadow_review/service.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51fb57ebffelHc9FZDGaJpM6g",
+          "version": "2.5.1",
+          "input_sha256": "518f2c2a81126e5a1d51d4b96f7ce2c83689970f915947fa396b593bacb78891",
+          "output_sha256": "5f3bdac08058630e1c8377a53c2554466d0b5ef137cb9d13ce91617793e55500",
+          "prompt_sha256": "d5f3b8fa2656a37576b377658b2e8fbb8336c841ac27dea3d316f8c929355aa5",
+          "prompt": "service.txt"
+        }
+      ]
+    },
+    {
+      "target": "shadow_review/views.py",
+      "sha256": "1bdc39eb08e42165842966bc3a903d8cf74b84f9d5cf8ccc0f5ebd11eb5eeeae",
+      "base_sha256": "d155eb658830ace272dc3a91cfce1fc5d105ee9fea667333f91ce5bc01ed156c",
+      "steps": [
+        {
+          "target": "shadow_review/views.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51ecea66ffe9CKSTsHGjFzFzC",
+          "version": "2.5.1",
+          "input_sha256": "d155eb658830ace272dc3a91cfce1fc5d105ee9fea667333f91ce5bc01ed156c",
+          "output_sha256": "afc375633f649ed758741ec0b5254349bea36b6a494f3c53c930da06c46b038d",
+          "prompt_sha256": "97859ca5f1191d4c602339c2e9d96478e610208536bfa4683d35ce12666eb8a2",
+          "prompt": "ctxpage.txt"
+        },
+        {
+          "target": "shadow_review/views.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51ec1f75ffeqKfmv2eyWn2Z7y",
+          "version": "2.5.1",
+          "input_sha256": "afc375633f649ed758741ec0b5254349bea36b6a494f3c53c930da06c46b038d",
+          "output_sha256": "1bdc39eb08e42165842966bc3a903d8cf74b84f9d5cf8ccc0f5ebd11eb5eeeae",
+          "prompt_sha256": "02bb374d28af6d90ad2fbbd9f032136f85e88045433f788c461448cc713ae66a",
+          "prompt": "viewfix.txt"
+        }
+      ]
+    },
+    {
+      "target": "tests/test_context_integration.py",
+      "sha256": "16322de8db4c3e079725be0deb199af8112c35919ef03e973ab4e33ea488bcab",
+      "base_sha256": null,
+      "steps": [
+        {
+          "target": "tests/test_context_integration.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "file_author",
+          "session": "ses_d51f516d6ffeMCvvVdHJ4IRCgr",
+          "version": "2.5.1",
+          "input_sha256": null,
+          "output_sha256": "4e698487cf86d1cea29d709dbc42a5ae88e8e42b583157f9146e2aca0b7b3149",
+          "prompt_sha256": "e49fc426a922476a574c86c48e11e3baaa291436371f3f3f27b10f18e43cd16a",
+          "prompt": "itest2.txt"
+        },
+        {
+          "target": "tests/test_context_integration.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f28914ffeGM6VjMBKocMbNS",
+          "version": "2.5.1",
+          "input_sha256": "4e698487cf86d1cea29d709dbc42a5ae88e8e42b583157f9146e2aca0b7b3149",
+          "output_sha256": "c4bc0a453993aee63919b0f7a16bfbebf8c5e8e4336c483c9a0217925fa6af89",
+          "prompt_sha256": "a08046c932dca2c5f27968dbe51b9c09ef541029f0e79f44af1ca2146b431371",
+          "prompt": "itestfix.txt"
+        },
+        {
+          "target": "tests/test_context_integration.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f17631ffedvTKOzKNWxgUZQ",
+          "version": "2.5.1",
+          "input_sha256": "c4bc0a453993aee63919b0f7a16bfbebf8c5e8e4336c483c9a0217925fa6af89",
+          "output_sha256": "10187a12d7ad89eccd03bc5a0cfe044f216279155b7392214cc3e37fc1757b51",
+          "prompt_sha256": "0acceb7620d9b05d25720a0c7bf3b2cfb4672b677db3689fbebc25185d09604e",
+          "prompt": "itshort.txt"
+        },
+        {
+          "target": "tests/test_context_integration.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51ee9f40ffeha4FZWR02uvK8B",
+          "version": "2.5.1",
+          "input_sha256": "10187a12d7ad89eccd03bc5a0cfe044f216279155b7392214cc3e37fc1757b51",
+          "output_sha256": "d51243c73f3008fe6ef6716bc3b8b7af00e13fd51d1ef1f08ff334cb114bb7b8",
+          "prompt_sha256": "2ad7c0ab7953c82bedc4467e40f10ecbd0c21cb3233074d8738a43d778f6afc9",
+          "prompt": "limits.txt"
+        },
+        {
+          "target": "tests/test_context_integration.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51ed7d15ffeRVDwGlKmomXYOK",
+          "version": "2.5.1",
+          "input_sha256": "d51243c73f3008fe6ef6716bc3b8b7af00e13fd51d1ef1f08ff334cb114bb7b8",
+          "output_sha256": "16322de8db4c3e079725be0deb199af8112c35919ef03e973ab4e33ea488bcab",
+          "prompt_sha256": "336be719da0a8473c6ca6bb9966cae68d0bb0d97d48a12fd07ab053c2999c4f6",
+          "prompt": "itestedit.txt"
+        }
+      ]
+    },
+    {
+      "target": "tests/test_context_limits.py",
+      "sha256": "be3cf4eb3b645f8d38dc932d190e9badb1daddd6d9764dda02b548fd9feaf731",
+      "base_sha256": null,
+      "steps": [
+        {
+          "target": "tests/test_context_limits.py",
+          "model": "gemma4:26b",
+          "agent": "file_author",
+          "session": "ses_d51f01144ffelzu5cFP1MABnBl",
+          "version": "2.5.1",
+          "input_sha256": null,
+          "output_sha256": "4deb463670c104220b29f004c214b68d5175ea7de1ee3aaedda5e3867a799c0d",
+          "prompt_sha256": "ba34163757ee0fae4fa7e1ba44f5458d3fd9b6d99d4a6b49ecf54bdd1560aa03",
+          "prompt": "guard2.txt"
+        },
+        {
+          "target": "tests/test_context_limits.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51ebff85ffe6OWIUwyCjeORwS",
+          "version": "2.5.1",
+          "input_sha256": "4deb463670c104220b29f004c214b68d5175ea7de1ee3aaedda5e3867a799c0d",
+          "output_sha256": "be3cf4eb3b645f8d38dc932d190e9badb1daddd6d9764dda02b548fd9feaf731",
+          "prompt_sha256": "7a214bd7cc85babe12f8843f39a4cb675e665ff5d1c4d417c91b741556c11926",
+          "prompt": "metrics.txt"
+        }
+      ]
+    },
+    {
+      "target": "tests/test_context_symbols.py",
+      "sha256": "141a9643cbd807e316641afdf859f083899ef966e48540fdefa25d1800cf6216",
+      "base_sha256": null,
+      "steps": [
+        {
+          "target": "tests/test_context_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "file_author",
+          "session": "ses_d51f4428fffeiYhBNMguN0Gjhe",
+          "version": "2.5.1",
+          "input_sha256": null,
+          "output_sha256": "6641788b5d0c1154c0d6444d33d0cffb5c19941f42551e4c8aa9ef80fad70869",
+          "prompt_sha256": "549f4ca33fe2f18e14f749b197956c9f9530880287f8ced3a1e6fc46aaa70834",
+          "prompt": "unit.txt"
+        },
+        {
+          "target": "tests/test_context_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51f19a2fffe7wOd2UsWsJJKxl",
+          "version": "2.5.1",
+          "input_sha256": "6641788b5d0c1154c0d6444d33d0cffb5c19941f42551e4c8aa9ef80fad70869",
+          "output_sha256": "960572432626fdc92711b95149f4b3b7fe670896244fded674f793305cc8f00d",
+          "prompt_sha256": "86d66eb726de6f34abfc9eb593c201740b156763e9e84c8067c0ba3641e467db",
+          "prompt": "unitfix.txt"
+        },
+        {
+          "target": "tests/test_context_symbols.py",
+          "model": "qwen4:35b-a3b",
+          "agent": "patch_author",
+          "session": "ses_d51ec7b0fffe86Fuu53JzZLoF6",
+          "version": "2.5.1",
+          "input_sha256": "960572432626fdc92711b95149f4b3b7fe670896244fded674f793305cc8f00d",
+          "output_sha256": "141a9643cbd807e316641afdf859f083899ef966e48540fdefa25d1800cf6216",
+          "prompt_sha256": "5870d43f038a5cb752dde731d9441774d79a0f233fcbb7665bfa7b79b3b915a8",
+          "prompt": "tresources.txt"
+        }
+      ]
+    }
+  ],
+  "sessions": 44,
+  "models": {
+    "qwen4:35b-a3b": 43,
+    "gemma4:26b": 1
+  }
+}

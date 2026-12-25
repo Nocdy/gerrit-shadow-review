@@ -1,0 +1,5 @@
+Sample context config OK, shadow only
+Bad range, type, profile and relative paths all rejected
+Slow legacy config still opt-out
+Unknown receiver and chained dispatch marked uncertain
+Detail script syntax and synthetic DOM fragment passed

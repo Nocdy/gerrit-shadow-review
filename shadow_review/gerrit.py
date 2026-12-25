@@ -442,6 +442,7 @@ class Gerrit(Wire):
         # Diff analysis
         lines = {}
         changed_lines = 0
+        removed_lines = 0
         complete = True
         errors = []
 
@@ -505,6 +506,7 @@ class Gerrit(Wire):
                                     errors.append(f'bad chunk text for {fpath}')
                                     continue
                                 changed_lines += len(a_text) + len(b_text)
+                                removed_lines += len(a_text)
                         except Exception:
                             complete = False
                             errors.append(f'diff read error for {fpath}')
@@ -574,6 +576,7 @@ class Gerrit(Wire):
             'requirement_id': _requirement_id,
             'build_branch': _build_branch,
             'changed_lines': changed_lines,
+            'removed_lines': removed_lines,
             'complete': complete,
             'messages': detail.get('messages', []),
             'configured_label': self._label,

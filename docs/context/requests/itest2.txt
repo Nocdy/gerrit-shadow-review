@@ -1,0 +1,13 @@
+只返回一个完整的 Python 3.12 源码围栏，禁止工具调用，不要探索或读取磁盘。仅使用标准库。
+
+开发 tests/test_context_integration.py，一个紧凑可运行的 Python3.12 unittest 集成测试模块，针对真实离线实现。只mock模型。提供可复用 class ChainTests(unittest.TestCase) 用 @unittest.skipUnless(shutil.which("git"), "git required")。setUp使用全新TemporaryDirectory，git init、add、用 git -c user.name=Test -c user.email=test@example.invalid commit，只操作这个临时合成仓库，subprocess.run check=True无shell；git rev-parse HEAD 完整小写SHA。调用 from shadow_review import context_index,analysis,compact。context_index.build(str(repo),"demo",sha,str(outdir))返回SQLite路径。self.files 字典内容写入git，均多行普通Java写法，包demo、每个声明分行：
+"Controller.java" 类 Controller 内 private OrderService service; public String show(long id) { 在下一行 return service.load(id); 之后单行结束括号；
+"OrderService.java" 省略public的接口方法 String load(long id);
+"ServiceImpl.java" public class ServiceImpl implements OrderService，private OrderMapper mapper; public String load(long id) { return mapper.find(id); }
+"OrderMapper.java" interface OrderMapper 普通 String find(long id);
+"OrderMapper.xml" 用 mapper namespace="demo.OrderMapper" select id="find" 内下一行 SELECT name FROM orders WHERE id = #{id} ；
+"schema.sql" 建表 CREATE TABLE orders (id BIGINT, name VARCHAR(20)); 和无关 "Decoy.java" 类也有 find。
+self.cfg 必含 project=demo, review_profile=slow, context_dir绝对路径, context_depth=5,context_nodes=20, context_bytes=12500,batch_files=1,batch_bytes=16000,max_tokens=150000,model_name='mock',model_url='http://127.0.0.1:1/v1/chat/completions',risk_patterns=[]。self.snap 是dict，project='demo',revision_sha=sha,complete=True,changed_lines=2,lines只含Controller.java的return行和OrderMapper.xml的SELECT行，键必须为1基十进制字符串，行号从self.files内容推断，行内容包含缩进原样。用 patch('shadow_review.model.review',return_value={'complete':True,'findings':[]}) 捕获每次调用 kwargs['snapshot'] 和 review_role。analysis.assess(self.cfg,self.snap,checks,api_key='fake-only') 返回含verdict,reasons,context_summary的dict。checks初始={'deadline':time.time()+90}。
+每个用例有真实断言：1两批4次(main和independent各一次)，第一批Controller上下文从snapshot['context']中的path列表确证含ServiceImpl、XML、schema.sql，不含Decoy；另批XML反查到Controller；compact.user(snapshot)解析JSON的required_ids永远仅[1]，两角色上下文相同。xml_change原因最终ESCALATE；序列化checks及result不含SELECT原文；第二次同checks不增加调用。2 将context_nodes=1，应truncated且不PASS。3 改 project或SHA不匹配0调用ESCALATE。4 行篡改0调用。5 仅Java批移除 XML 的lines、changed_lines=2 removed_lines=1，仍2次模型分析并转人工。6 缺索引0调用。7 篡改非零checks['tokens']校验失败。无网络，无额外依赖，不修改生产代码。
+请注意，每个用例都必须实际调用analysis.assess，绝不允许伪实现、硬编码假结果或替换真实流程；不允许定义假的生产模块。不要猜测其他API。保持简短。仅mock model.review 这一个函数，所有Java文件每个方法签名与方法体和结束括号独立成行。
+文件名 tests/test_context_integration.py。不存在任何待探索项目文件。不要解释，不要工具，只输出一个完整的python代码块。

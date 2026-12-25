@@ -52,6 +52,22 @@ def _detail_view(job: dict, blind: bool) -> dict:
         res = job.get("result")
         if res:
             out["result"] = {k: res.get(k) for k in _RESULT_KEYS}
+            cs = res.get("context_summary")
+            if isinstance(cs, dict):
+                _cs_out = {}
+                for _k in ("groups", "nodes", "bytes"):
+                    _v = cs.get(_k)
+                    if type(_v) is int:
+                        _cs_out[_k] = _v
+                    else:
+                        _cs_out[_k] = 0
+                _gates_raw = cs.get("gates")
+                _allowed_gates = {"ambiguous", "unresolved", "truncated", "dynamic", "sensitive", "depth_limit", "no_anchor", "risk_pattern", "xml_change", "removed_lines"}
+                if isinstance(_gates_raw, list):
+                    _cs_out["gates"] = [g for g in _gates_raw if isinstance(g, str) and g in _allowed_gates]
+                else:
+                    _cs_out["gates"] = []
+                out["result"]["context_summary"] = _cs_out
             findings = res.get("findings") or []
             out["result"]["findings"] = [
                 {"path": f.get("path", ""), "line": f.get("line"), "severity": f.get("severity", ""), **({"kind": f["kind"], "explanation": compact.describe(f["kind"])[0], "suggestion": compact.describe(f["kind"])[1]} if isinstance(f.get("kind"), str) and f["kind"] in compact.KINDS else {})}

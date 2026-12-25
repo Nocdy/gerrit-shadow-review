@@ -1,0 +1,18 @@
+FINAL 修复后独立复验。容器内合成 Git 提交 → context_index.build → context_graph.resolve。配置 {'project': 'qa', 'context_depth': 8, 'context_nodes': 24, 'batch_bytes': 32768, 'context_bytes': 16384}
+java_symbols a1c93cd9cd85fbb7
+data_symbols b54f0e90e675f645
+context_index da8509e38c0f78a7
+context_graph a462227ac90d0976
+context_walk 913f5236760e8453
+场景 唯一正确路径
+bean:query 定义 [('beans.xml', 'query')]
+入口 Client.java 7 原因 [] 证据 [('', 'Client.java', 'invoke', 6, 8), ('call:demo.Port.find', 'LedgerService.java', 'find', 4, 6), ('bean:primary', 'beans.xml', 'primary', 2, 4), ('type:demo.Client', 'Client.java', 'Client', 2, 2), ('call:demo.Mapper.find', 'Mapper.xml', 'find', 2, 7), ('type:demo.LedgerService', 'LedgerService.java', 'LedgerService', 2, 2), ('call:demo.Port.find', 'Port.java', 'find', 3, 3), ('bean:query', 'beans.xml', 'query', 5, 7), ('call:demo.Mapper.record', 'Mapper.xml', 'record', 8, 10), ('call:shared.Fields.cols', 'Fragment.xml', 'cols', 2, 4), ('sql:ledger.entry', 'src/main/resources/db/install.sql', 'stmt_1', 1, 1), ('call:demo.Mapper.find', 'Mapper.java', 'find', 3, 3), ('type:demo.Port', 'Port.java', 'Port', 2, 2), ('type:demo.Query', 'Query.java', 'Query', 2, 2)]
+入口 Mapper.xml 6 原因 [] 证据 [('', 'Mapper.xml', 'find', 2, 7), ('call:demo.Mapper.record', 'Mapper.xml', 'record', 8, 10), ('call:shared.Fields.cols', 'Fragment.xml', 'cols', 2, 4), ('sql:ledger.entry', 'src/main/resources/db/install.sql', 'stmt_1', 1, 1), ('call:demo.Mapper.find', 'LedgerService.java', 'find', 4, 6), ('call:demo.Mapper.find', 'Mapper.java', 'find', 3, 3), ('resource:db/install.sql', 'beans.xml', 'query', 5, 7), ('type:demo.LedgerService', 'LedgerService.java', 'LedgerService', 2, 2), ('call:demo.Port.find', 'Client.java', 'invoke', 6, 8), ('call:demo.Port.find', 'Port.java', 'find', 3, 3), ('type:demo.Query', 'Query.java', 'Query', 2, 2), ('bean:query', 'beans.xml', 'primary', 2, 4), ('type:demo.Port', 'Port.java', 'Port', 2, 2), ('type:demo.Client', 'Client.java', 'Client', 2, 2)]
+通过 唯一正确路径
+场景 同名但两个目录
+入口 beans.xml 6 原因 [] 证据 [('', 'beans.xml', 'query', 5, 7), ('resource:db/install.sql', 'src/main/resources/db/install.sql', 'stmt_1', 1, 1), ('type:demo.Query', 'Query.java', 'Query', 2, 2), ('bean:query', 'beans.xml', 'primary', 2, 4), ('sql:ledger.entry', 'Mapper.xml', 'find', 2, 7), ('type:demo.LedgerService', 'LedgerService.java', 'LedgerService', 2, 2), ('bean:primary', 'Client.java', 'invoke', 6, 8), ('call:demo.Mapper.record', 'Mapper.xml', 'record', 8, 10), ('call:shared.Fields.cols', 'Fragment.xml', 'cols', 2, 4), ('call:demo.Mapper.find', 'LedgerService.java', 'find', 4, 6), ('call:demo.Mapper.find', 'Mapper.java', 'find', 3, 3), ('type:demo.Port', 'Port.java', 'Port', 2, 2), ('type:demo.Client', 'Client.java', 'Client', 2, 2), ('call:demo.Port.find', 'Port.java', 'find', 3, 3)]
+通过 同名但两个目录
+场景 仅错目录
+入口 a.xml 3 原因 ['unresolved'] 证据 [('', 'a.xml', 'x', 2, 4)]
+通过 仅错目录
+FINAL PASS：上述断言均通过。

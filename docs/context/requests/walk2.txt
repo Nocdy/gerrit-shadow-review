@@ -1,0 +1,132 @@
+只返回一个完整的 Python 3.12 源码围栏，禁止工具调用，不要探索或读取磁盘。仅使用标准库。
+
+--- /root/jobs/walk.rejected ---
+# shadow_review/context_walk.py
+import collections
+
+_PRIORITY = {'call:': 0, 'sql:': 1, 'bean:': 2}
+
+
+def _sort_key(name):
+    for prefix, rank in _PRIORITY.items():
+        if name.startswith(prefix):
+            return (rank, name)
+    return (3, name)
+
+
+def walk(conn, seeds, depth_limit, nodes_limit):
+    """BFS graph traversal over nodes/defs/refs tables.
+
+    Returns (visits, reasons) where visits is a list of
+    (node_id, via, direction, depth) tuples and reasons is a
+    sorted list of short diagnostic strings.
+    """
+    visits = []
+    reasons = []
+    seen = set()
+    queue = collections.deque()
+
+    for sid in seeds:
+        if sid not in seen:
+            seen.add(sid)
+            queue.append((sid, '', 'self', 0))
+
+    while queue:
+        if len(visits) >= nodes_limit:
+            reasons.append('truncated')
+            break
+
+        node_id, via, direction, depth = queue.popleft()
+
+        row = conn.execute(
+            'SELECT path, uncertain FROM nodes WHERE id = ?', (node_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f'node {node_id} not found')
+
+        visits.append((node_id, via, direction, depth))
+
+        if row[1] != 0:
+            reasons.append('dynamic')
+
+        if depth >= depth_limit:
+            if queue:
+                reasons.append('depth_limit')
+            continue
+
+        # --- Forward: refs of current node -> defs (callee) ---
+        ref_rows = conn.execute(
+            'SELECT name FROM refs WHERE node = ? ORDER BY name LIMIT 33',
+            (node_id,),
+        ).fetchall()
+
+        if not ref_rows:
+            reasons.append('unresolved')
+
+        if len(ref_rows) > 32:
+            reasons.append('truncated')
+
+        if len(ref_rows) > 1:
+            reasons.append('ambiguous')
+
+        for ref_row in ref_rows[:32]:
+            ref_name = ref_row[0]
+            def_rows = conn.execute(
+                'SELECT node FROM defs WHERE name = ? ORDER BY node LIMIT 33',
+                (ref_name,),
+            ).fetchall()
+
+            if not def_rows:
+                reasons.append('unresolved')
+
+            if len(def_rows) > 32:
+                reasons.append('truncated')
+
+            for def_row in def_rows[:32]:
+                target = def_row[0]
+                if target not in seen:
+                    seen.add(target)
+                    queue.append((target, ref_name, 'callee', depth + 1))
+
+        # --- Reverse: defs of current node -> refs (caller) ---
+        def_name_rows = conn.execute(
+            'SELECT name FROM defs WHERE node = ? ORDER BY name',
+            (node_id,),
+        ).fetchall()
+
+        for def_name_row in def_name_rows:
+            def_name = def_name_row[0]
+            caller_rows = conn.execute(
+                'SELECT node FROM refs WHERE name = ? ORDER BY node LIMIT 33',
+                (def_name,),
+            ).fetchall()
+
+            if len(caller_rows) > 32:
+                reasons.append('truncated')
+
+            for caller_row in caller_rows[:32]:
+                target = caller_row[0]
+                if target in seen:
+                    continue
+                if def_name.startswith('type:'):
+                    target_row = conn.execute(
+                        'SELECT path FROM nodes WHERE id = ?', (target,)
+                    ).fetchone()
+                    if target_row and target_row[0] == row[0]:
+                        continue
+                seen.add(target)
+                queue.append((target, def_name, 'caller', depth + 1))
+
+    # Sort visits: priority order for via, then node_id
+    visits.sort(key=lambda v: (_sort_key(v[1]), v[0]))
+
+    # Deduplicate and sort reasons
+    reasons = sorted(set(reasons))
+
+    return visits, reasons
+
+新模块shadow_review/context_walk.py，单个函数 walk(conn,seeds,depth_limit,nodes_limit) -> (visits,reasons)。仅做图遍历，无需读代码正文。conn是打开的只读sqlite3.Connection，数据表 nodes(id INTEGER PRIMARY KEY,path,start,end,symbol,uncertain)，defs(name TEXT,node INTEGER)，refs(name TEXT,node INTEGER)。seeds 为 list[int] 锚点ID。visits 是确定性BFS结果列表，每个元素是 (node_id,via,direction,depth)，seeds的via为空字符串、direction='self'、depth=0。reasons是按字母排序的无重复短字符串列表。用collections.deque，独立维护入队去重集合。出队时收录，depth等于depth_limit可收录但不扩展，队列仍非空而已收录nodes_limit时reasons加'truncated'停止。每个收录节点查uncertain，不为0加'dynamic'，节点不存在抛ValueError。
+扩展规则特别简单，绝对不能对键做切分去前缀。正向对当前节点 SELECT name FROM refs WHERE node=? ORDER BY name LIMIT 33，逐个完整name查SELECT node FROM defs WHERE name=? ORDER BY node LIMIT 33，via就是完整name，direction='callee'；反向对当前节点 defs 的所有 name 在 refs 查，direction='caller'。所有键同等对待，包含call:,bean:,sql:,type:,resource:,decl:。排序优先call:再sql:再bean:再其它。唯一例外反查type:时跳过同path的引用，避免同类所有兄弟方法被引入。正向无命中时加'unresolved'，多命中时加'ambiguous'（可收录所有候选，禁止盲选）。所有33命中均只处理前32项，添加'truncated'。超出深度时如仍有未访问候选则加'depth_limit'，不再入队。禁止假造符号，严禁全表加载，约80行。
+重写所给文件完整内容。精准修复。删除 if not ref_rows 的整个判断（叶节点正常）；删除 if len(ref_rows)>1 的整个判断（两个不同键正常）；在 if not def_rows 加 unresolved 的相同层级下增加 elif len(def_rows)>1 才加ambiguous。保留每个name的精确匹配。去掉 while 内 depth >= depth_limit 提前continue块，改为在两个真正准备将未见target加入seen之前，若depth>=depth_limit则添加depth_limit并continue。反向的SELECT name FROM defs增加LIMIT 33，若>32则truncated，仅遍历前32条。移除最后对 visits 的 sort以保持BFS原始顺序，改为两处for ref_row / def_name_row迭代前用sorted按 _sort_key(row[0]) 排序后切片。
+理解要点：叶子没有引用，不应该有任何错误。一个节点有多个不同引用也正常。对每一个实际引用，若目标0个unresolved，若目标多于一个ambiguous。两方向可共享参数化的循环。
+文件名 shadow_review/context_walk.py。不存在任何待探索项目文件。不要解释，不要工具，只输出一个完整的python代码块。

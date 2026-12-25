@@ -18,7 +18,7 @@ def _sha256(*parts):
 
 
 def _fp(cfg, snap, checks):
-    return _sha256(
+    base = _sha256(
         a._fingerprint(cfg, snap, checks), _SCHEMA,
         compact.system("main"), compact.system("independent"),
         cfg.get("batch_files", 3), cfg.get("batch_bytes", 8192),
@@ -26,6 +26,9 @@ def _fp(cfg, snap, checks):
         cfg.get("model_stream", False),
         cfg.get("model_timeout_seconds", 480),
     )
+    if cfg.get('_context_key'):
+        return _sha256(base, cfg['_context_key'])
+    return base
 
 
 def _group(snap, cfg):
@@ -48,6 +51,25 @@ def _group(snap, cfg):
 
 def _plan(groups):
     return [f"{i}:{r}" for i in range(len(groups)) for r in ("main", "independent")]
+
+
+def _payload(cfg, i, gl):
+    p = {"lines": gl}
+    if '_context_groups' in cfg:
+        p["context"] = cfg['_context_groups'][i]
+    return p
+
+
+def _recompute_tokens(cfg, checks, gl_map):
+    otb = cfg.get("model_output_tokens", 384)
+    total = 0
+    for key, count in checks.get("attempts", {}).items():
+        role = key.split(":")[1]
+        idx = int(key.split(":")[0])
+        gl = gl_map.get(str(idx), {})
+        inp = len(compact.system(role).encode("utf-8")) + len(compact.user(_payload(cfg, idx, gl)).encode("utf-8")) + 256
+        total += count * (inp + otb)
+    return total
 
 
 def _valid_finding(f, gl):
@@ -226,9 +248,9 @@ def assess(cfg, snap, checks, api_key=None):
     groups = _group(snap, cfg)
     if not groups:
         return a._build_result("ESCALATE", "HIGH", lf, ["no reviewable content"])
-    for g in groups:
+    for i, g in enumerate(groups):
         gl = {p: snap["lines"][p] for p in g}
-        sz = len(compact.user({"lines": gl}).encode("utf-8"))
+        sz = len(compact.user(_payload(cfg, i, gl)).encode("utf-8"))
         if sz > cfg.get("batch_bytes", 8192):
             return a._build_result("ESCALATE", "HIGH", lf, ["single file exceeds batch limit"])
     fp = _fp(cfg, snap, checks)
@@ -238,6 +260,8 @@ def assess(cfg, snap, checks, api_key=None):
     if has_progress:
         if not _validate_checks(checks, fp, pk, gl_map):
             return fallback(cfg, snap, checks, "corrupted checkpoint state")
+        if '_context_groups' in cfg and _recompute_tokens(cfg, checks, gl_map) != checks.get("tokens", 0):
+            return a._build_result("ESCALATE", "HIGH", lf, ["invalid context token count"])
         if checks.get("tokens", 0) > cfg.get("max_tokens", 80000) or checks.get("calls", 0) > cfg.get("max_calls", 10):
             return fallback(cfg, snap, checks, "budget exhausted")
     else:
@@ -258,7 +282,7 @@ def assess(cfg, snap, checks, api_key=None):
                 return fallback(cfg, snap, checks, "budget exhausted")
             if not _unit_ok(checks, key, cfg):
                 return fallback(cfg, snap, checks, "retry limit exceeded")
-            inp = len(compact.system(role).encode("utf-8")) + len(compact.user({"lines": gl}).encode("utf-8")) + 256
+            inp = len(compact.system(role).encode("utf-8")) + len(compact.user(_payload(cfg, i, gl)).encode("utf-8")) + 256
             otb = cfg.get("model_output_tokens", 384)
             if checks.get("tokens", 0) + inp + otb > cfg.get("max_tokens", 80000):
                 return fallback(cfg, snap, checks, "token budget exceeded")
@@ -268,7 +292,7 @@ def assess(cfg, snap, checks, api_key=None):
             a._save_checks(cfg, checks)
             try:
                 result = model.review(
-                    snapshot={"lines": gl}, replay=None,
+                    snapshot=_payload(cfg, i, gl), replay=None,
                     model_url=cfg["model_url"], model_name=cfg["model_name"],
                     api_key=api_key, review_role=role,
                     max_output_tokens=otb, compact_mode=True,

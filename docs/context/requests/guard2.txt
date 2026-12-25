@@ -1,0 +1,74 @@
+只返回一个完整的 Python 3.12 源码围栏，禁止工具调用，不要探索或读取磁盘。仅使用标准库。
+
+--- /root/jobs/guard.rejected ---
+import unittest
+import sqlite3
+from shadow_review.context_walk import walk
+
+class TestContextWalk(unittest.TestCase):
+    def setUp(self):
+        self.conn = sqlite3.connect(':memory:')
+        self.conn.execute("CREATE TABLE nodes(id INTEGER PRIMARY KEY, path TEXT, uncertain INTEGER)")
+        self.conn.execute("CREATE TABLE defs(name TEXT, node INTEGER)")
+        self.conn.execute("CREATE TABLE refs(name TEXT, node INTEGER)")
+        self.conn.commit()
+
+    def tearDown(self):
+        self.conn.close()
+
+    def seed(self, nodes, defs, refs):
+        for n in nodes: self.conn.execute("INSERT INTO nodes VALUES (?, ?, ?)", n)
+        for d in defs: self.conn.execute("INSERT INTO defs VALUES (?, ?)", d)
+        for r in refs: self.conn.execute("INSERT INTO refs VALUES (?, ?)", r)
+        self.conn.commit()
+
+    def test_scenarios(self):
+        # 1. Ambiguous: two defs for one ref
+        self.seed([(1, 'a', 0)], [('x', 1), ('x', 1)], [('x', 1)]) # Note: logic depends on implementation
+        # Re-seeding for clarity in specific tests
+        
+        # (1) Ambiguous
+        self.conn.execute("DELETE FROM nodes; DELETE FROM defs; DELETE FROM refs")
+        self.seed([(1, 'p', 0)], [('x', 1), ('x', 1)], [('x', 1)]) # This is a bit tricky with SQL, let's use distinct nodes
+        self.conn.execute("DELETE FROM nodes; DELETE FROM defs; DELETE FROM refs")
+        self.seed([(1, 'p', 0), (2, 'p', 0)], [('x', 1), ('x', 2)], [('x', 1)])
+        _, reasons = walk(self.conn, [1], 5, 100)
+        self.assertIn('ambiguous', reasons)
+
+        # (2) Unresolved
+        self.conn.execute("DELETE FROM nodes; DELETE FROM defs; DELETE FROM refs")
+        self.seed([(1, 'p', 0)], [], [('missing', 1)])
+        _, reasons = walk(self.conn, [1], 5, 100)
+        self.assertIn('unresolved', reasons)
+
+        # (3) Leaf normal
+        self.conn.execute("DELETE FROM nodes; DELETE FROM defs; DELETE FROM refs")
+        self.seed([(1, 'p', 0)], [('x', 1)], [])
+        visits, reasons = walk(self.conn, [1], 5, 100)
+        self.assertEqual(len(reasons), 0)
+        self.assertTrue(len(visits) > 0)
+
+        # (4) Mutual recursion
+        self.conn.execute("DELETE FROM nodes; DELETE FROM defs; DELETE FROM refs")
+        self.seed([(1, 'a', 0), (2, 'b', 0)], [('y', 1), ('z', 2)], [('z', 1), ('y', 2)])
+        visits, _ = walk(self.conn, [1], 5, 100)
+        ids = {v[0] for v in visits}
+        self.assertEqual(len(ids), 2)
+
+        # (5) Uncertain
+        self.conn.execute("DELETE FROM nodes; DELETE FROM defs; DELETE FROM refs")
+        self.seed([(1, 'p', 1)], [('x', 1)], [])
+        _, reasons = walk(self.conn, [1], 5, 100)
+        self.assertIn('dynamic', reasons)
+
+        # (6) Truncated (33 missing refs)
+        self.conn.execute("DELETE FROM nodes; DELETE FROM defs; DELETE FROM refs")
+        self.seed([(1, 'p', 0)], [], [(f'm{i}', 1) for i in range(33)])
+        _, reasons = walk(self.conn, [1], 5, 100)
+        self.assertIn('truncated', reasons)
+
+if __name__ == '__main__':
+    unittest.main()
+
+Write short real unittest tests for the production shadow_review.context_walk.walk(conn,seeds,depth_limit,nodes_limit) returning (visits,reasons). Use ONLY sqlite3.connect(':memory:') with tables nodes(id INTEGER PRIMARY KEY,path TEXT,uncertain INTEGER), defs(name TEXT,node INTEGER), refs(name TEXT,node INTEGER). Seed these yourself in setUp. Do not implement walk; import it. visits are (id,via,direction,depth); reasons list strings. Assert (1) two definitions matching one reference trigger 'ambiguous'; (2) a reference to absent def triggers 'unresolved'; (3) a leaf without any refs is normal, no issues; (4) two mutually recursive calls finish with no duplicate visits; (5) uncertain=1 reports 'dynamic'; (6) a node with 33 distinct refs (all missing) triggers 'truncated'. Avoid mocks. About 70 lines only. Rewrite the provided file removing duplicate setup and SQL DELETEs entirely. Use six separate test_ methods, unittest will automatically recreate fresh DB in setUp for each. Keep all actual assertions.
+文件名 tests/test_context_limits.py。不存在任何待探索项目文件。不要解释，不要工具，只输出一个完整的python代码块。

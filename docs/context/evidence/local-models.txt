@@ -1,0 +1,4 @@
+qwen4:35b-a3b verdict ESCALATE reasons ['model findings present', 'xml_change'] findings 1 groups 2
+calls 4 completed 4 reserved 17324 elapsed_seconds 3.17
+gemma4:26b verdict ESCALATE reasons ['xml_change'] findings 0 groups 2
+calls 4 completed 4 reserved 17324 elapsed_seconds 4.78

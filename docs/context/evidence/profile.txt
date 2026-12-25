@@ -1,0 +1,28 @@
+limits {'context_nodes': 12, 'context_depth': 5, 'context_bytes': 4096, 'batch_bytes': 8192} ms/resolve 0.661 gates []
+batch 0 edges [('self', 0, 'Controller.java', 4), ('callee', 1, 'ServiceImpl.java', 4), ('callee', 1, 'Controller.java', 2), ('callee', 2, 'OrderMapper.xml', 3), ('callee', 2, 'ServiceImpl.java', 2), ('caller', 2, 'OrderService.java', 3), ('callee', 3, 'schema.sql', 1), ('caller', 3, 'OrderMapper.java', 3), ('callee', 3, 'OrderService.java', 2)]
+context bytes 1637 request bytes 2138
+batch 1 edges [('self', 0, 'OrderMapper.xml', 3), ('callee', 1, 'schema.sql', 1), ('caller', 1, 'OrderMapper.java', 3), ('caller', 1, 'ServiceImpl.java', 4), ('callee', 2, 'ServiceImpl.java', 2), ('caller', 2, 'Controller.java', 4), ('caller', 2, 'OrderService.java', 3), ('callee', 3, 'OrderService.java', 2), ('callee', 3, 'Controller.java', 2)]
+context bytes 1637 request bytes 2154
+verdict ESCALATE reasons ['xml_change'] calls 4 reserved 17324
+replay calls 0
+limits {'context_depth': 4, 'context_nodes': 8, 'context_bytes': 4096, 'batch_bytes': 8192} ms/resolve 0.593 gates ['truncated']
+batch 0 edges 8
+context bytes 1470 request bytes 1971
+batch 1 edges 8
+context bytes 1475 request bytes 1992
+verdict ESCALATE reasons ['xml_change', 'truncated'] calls 4 reserved 16666
+replay calls 0
+limits {'context_bytes': 512} ms/resolve 0.497 gates ['truncated']
+batch 0 edges 2
+context bytes 396 request bytes 897
+batch 1 edges 2
+context bytes 367 request bytes 884
+verdict ESCALATE reasons ['xml_change', 'truncated'] calls 4 reserved 12302
+replay calls 0
+limits {'context_nodes': 1} ms/resolve 0.17 gates ['truncated']
+batch 0 edges 1
+context bytes 184 request bytes 685
+batch 1 edges 1
+context bytes 199 request bytes 716
+verdict ESCALATE reasons ['xml_change', 'truncated'] calls 4 reserved 11542
+replay calls 0

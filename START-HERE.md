@@ -1,3 +1,11 @@
+# Gerrit 评审服务 0.4.0
+
+**跨批次调用链分析**　[部署与边界](docs/context/README.md) · [给内网模型的任务卡](docs/context/INTRANET.md) · [验收证据](docs/context/ACCEPTANCE.md) · [影子配置](docs/context/config.context.example.json)
+
+已有 0.3 服务时从本轮任务卡开始。CI 按 Patch Set 完整 SHA 构建 Java、Spring XML、MyBatis 和 SQL 索引。服务按变更行取上下文，复用慢模型双审流程。此功能默认关闭，需在 slow 档显式配置目录。只拿到文档包时，先用任务卡开发并验证，再执行运行指令。
+
+---
+
 # Gerrit 评审服务 0.3.0
 
 **慢模型接入**　[运行与配置](docs/slow/README.md) · [内网增量提示词](docs/slow/INTRANET.md) · [实测结果](docs/slow/ACCEPTANCE.md) · [配置样例](docs/slow/config.slow.example.json)

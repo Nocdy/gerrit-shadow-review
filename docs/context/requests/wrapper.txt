@@ -1,0 +1,9 @@
+只返回一个完整的 Python 3.12 源码围栏，禁止工具调用，不要探索或读取磁盘。仅使用标准库。
+
+新开发 shadow_review/context_review.py。只写该文件。复用 from . import analysis as a, efficient, context_graph, compact，这些已存在。对外 assess(cfg,snap,checks,api_key=None) 与 fallback(cfg,snap,checks,reason) 调用共用函数，以下规则：
+- 先 lf=a._run_local_checks(snap)，a._has_blocking_local(lf) 优先直接返回 a._build_result('HOLD','HIGH',lf,['deterministic blocking local rule'])，无模型。a._build_result(verdict,risk,findings,reasons)返回含这四个键的字典。
+- 新快照含 changed_lines 是增+删，removed_lines 默认0。两者严格 int 非bool，0<=removed_lines<changed_lines<=cfg.get('max_lines',5000)，不符合直接ESCALATE HIGH；以复制的 snap 减去 removed_lines 供校验增行。临时复制 cfg，_with_context=True允许xml，risk_patterns=[] 以便对风险文件也作分析；不修改原cfg、snap。a._check_snap_valid(临时cfg,新snap) 有任何原因直接 ESCALATE HIGH。门禁列表：如removed_lines>0，或任意新snap['lines']文件路径匹配原cfg.get('risk_patterns',[]) 中的 fnmatch.fnmatch，或有 .xml 变更，分别追加 'removed_lines' 'risk_pattern' 'xml_change'，有门禁也要继续评审，但最终不准PASS。
+- groups=efficient._group(新snap,临时cfg) 形如[[path1,path2],[path3]]。context_graph.resolve(临时cfg,新snap,groups) 返回 (每组对应的上下文节点列表的列表, 不确定原因字符串列表)。仅围绕resolve 捕获 Exception、分组数量不符处理为固定原因'context unavailable'直接转人工，不泄露异常。不确定原因也加进门禁。临时cfg['_context_groups']=上下文列表的列表，临时cfg['_context_key']=sha256稳定JSON（含版本ctx1、project、revision_sha、完整组和上下文、门禁、removed_lines、原risk_patterns、所有context_*配置），只保留内存中。令 checks 不存任何源码。
+- 正常调用 efficient.assess(临时cfg,新snap,checks,api_key) 或降级路径 efficient.fallback(临时cfg,新snap,checks,reason)，切勿捕获模型GatewayError等异常；若门禁原因非空追加到result['reasons']，若PASS改为 ESCALATE且risk HIGH，永不覆盖HOLD。
+- result['context_summary'] 简要汇总 groups 数字、nodes 数字、bytes(紧凑json ensure_ascii=False UTF8 列表各组求和)、gates 字符串代码列表、每组的 anchors(仅 path/start/end/depth/direction)，不能包含 text、symbol、via、提示词或源码。约100行。
+文件名 shadow_review/context_review.py。不存在任何待探索项目文件。不要解释，不要工具，只输出一个完整的python代码块。

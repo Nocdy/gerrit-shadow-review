@@ -1,0 +1,67 @@
+仅做精确局部修改，只返回一个非空JSON数组，每项含 before 和 after 两字符串。所有上下文已给，无工具。
+
+--- tests/test_context_limits.py ---
+import unittest
+import sqlite3
+from shadow_review.context_walk import walk
+
+class TestContextWalk(unittest.TestCase):
+    def setUp(self):
+        self.conn = sqlite3.connect(':memory:')
+        self.conn.execute("CREATE TABLE nodes(id INTEGER PRIMARY KEY, path TEXT, uncertain INTEGER)")
+        self.conn.execute("CREATE TABLE defs(name TEXT, node INTEGER)")
+        self.conn.execute("CREATE TABLE refs(name TEXT, node INTEGER)")
+        self.conn.commit()
+
+    def tearDown(self):
+        self.conn.close()
+
+    def seed(self, nodes, defs, refs):
+        for n in nodes: self.conn.execute("INSERT INTO nodes VALUES (?, ?, ?)", n)
+        for d in defs: self.conn.execute("INSERT INTO defs VALUES (?, ?)", d)
+        for r in refs: self.conn.execute("INSERT INTO refs VALUES (?, ?)", r)
+        self.conn.commit()
+
+    def test_ambiguous(self):
+        # Two definitions matching one reference
+        self.seed([(1, 'p1', 0), (2, 'p2', 0)], [('x', 1), ('x', 2)], [('x', 1)])
+        _, reasons = walk(self.conn, [1], 5, 100)
+        self.assertIn('ambiguous', reasons)
+
+    def test_unresolved(self):
+        # Reference to absent definition
+        self.seed([(1, 'p', 0)], [], [('missing', 1)])
+        _, reasons = walk(self.conn, [1], 5, 100)
+        self.assertIn('unresolved', reasons)
+
+    def test_leaf_normal(self):
+        # Leaf without any refs is normal
+        self.seed([(1, 'p', 0)], [('x', 1)], [])
+        visits, reasons = walk(self.conn, [1], 5, 100)
+        self.assertEqual(len(reasons), 0)
+        self.assertTrue(len(visits) > 0)
+
+    def test_mutual_recursion(self):
+        # Two mutually recursive calls
+        self.seed([(1, 'a', 0), (2, 'b', 0)], [('y', 1), ('z', 2)], [('z', 1), ('y', 2)])
+        visits, _ = walk(self.conn, [1], 5, 100)
+        ids = {v[0] for v in visits}
+        self.assertEqual(len(ids), 2)
+
+    def test_uncertain(self):
+        # uncertain=1 reports 'dynamic'
+        self.seed([(1, 'p', 1)], [('x', 1)], [])
+        _, reasons = walk(self.conn, [1], 5, 100)
+        self.assertIn('dynamic', reasons)
+
+    def test_truncated(self):
+        # Node with 33 distinct missing refs triggers 'truncated'
+        self.seed([(1, 'p', 0)], [], [(f'm{i}', 1) for i in range(33)])
+        _, reasons = walk(self.conn, [1], 5, 100)
+        self.assertIn('truncated', reasons)
+
+if __name__ == '__main__':
+    unittest.main()
+
+在首个test_方法定义前增加一个新的测试方法，局部导入 from shadow_review import console。构造job={'result':{'context_summary':{'nodes':5,'groups':1,'bytes':642,'gates':['xml_change','unsafe-raw'],'anchors':[{'text':'unsafe-body'}]}}}，验证 console._detail_view(job,True) 没有result，console._detail_view(job,False) 的result内context_summary仅保留三个数字与合法gates列表['xml_change']，绝不能暴露anchors或unsafe内容。不要修改其他测试。
+每个before是输入的唯一原样短片段，含缩进和换行，不重写其他地方。只输出一组JSON数组。

@@ -1,0 +1,206 @@
+仅做精确局部修改，只返回一个非空JSON数组，每项含 before 和 after 两字符串。所有上下文已给，无工具。
+
+--- tests/test_context_symbols.py ---
+import unittest
+
+from shadow_review import java_symbols as j
+from shadow_review import data_symbols as d
+
+
+class TestJavaSymbols(unittest.TestCase):
+
+    def test_cross_package_import_and_private_field_call(self):
+        """1. Cross-package import: class with private Port port field,
+        method calls port.fetch(id). Node refs contain call:foo.Port.fetch
+        and do NOT contain call:<own-class>.fetch."""
+        text = (
+            "package demo;\n"
+            "import foo.Port;\n"
+            "class Service {\n"
+            "  private Port port;\n"
+            "  void run() {\n"
+            "    port.fetch(id);\n"
+            "  }\n"
+            "}\n"
+        )
+        nodes = j.scan("Service.java", text)
+        self.assertIsInstance(nodes, list)
+        self.assertGreater(len(nodes), 0)
+
+        # Collect all refs and defs across every node
+        all_refs = []
+        all_defs = []
+        for node in nodes:
+            self.assertIn("symbol", node)
+            self.assertIsInstance(node["symbol"], str)
+            self.assertIn("start", node)
+            self.assertIsInstance(node["start"], int)
+            self.assertIn("end", node)
+            self.assertIsInstance(node["end"], int)
+            self.assertIn("defs", node)
+            self.assertIsInstance(node["defs"], list)
+            self.assertIn("refs", node)
+            self.assertIsInstance(node["refs"], list)
+            self.assertIn("uncertain", node)
+            self.assertIsInstance(node["uncertain"], bool)
+            all_refs.extend(node["refs"])
+            all_defs.extend(node["defs"])
+
+        # The method node should reference call:foo.Port.fetch
+        self.assertIn("call:foo.Port.fetch", all_refs)
+
+        # Should NOT reference call:Service.fetch (own class)
+        own_class_refs = [r for r in all_refs if r.startswith("call:Service.")]
+        self.assertEqual(len(own_class_refs), 0)
+
+        # The type should be defined
+        self.assertIn("type:demo.Service", all_defs)
+
+    def test_public_interface_method_signature(self):
+        """2. Public interface method signature generates decl:demo.Mapper.find,
+        refs contain call:demo.Mapper.find."""
+        text = (
+            "package demo;\n"
+            "public interface Mapper {\n"
+            "  List find(String id);\n"
+            "}\n"
+        )
+        nodes = j.scan("Mapper.java", text)
+        self.assertIsInstance(nodes, list)
+        self.assertGreater(len(nodes), 0)
+
+        all_refs = []
+        all_defs = []
+        for node in nodes:
+            all_refs.extend(node["refs"])
+            all_defs.extend(node["defs"])
+
+        # decl:demo.Mapper.find should appear in defs
+        self.assertIn("decl:demo.Mapper.find", all_defs)
+
+        # call:demo.Mapper.find should appear in refs
+        self.assertIn("call:demo.Mapper.find", all_refs)
+
+    def test_spring_xml_bean_id_class_property_ref(self):
+        """3. Spring XML with multi-line bean id, class, and property ref."""
+        text = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            "<beans>\n"
+            "  <bean\n"
+            '    id="myService"\n'
+            '    class="com.example.Service">\n'
+            "    <property\n"
+            '      name="port"\n'
+            '      ref="myPort"/>\n'
+            "  </bean>\n"
+            "</beans>\n"
+        )
+        nodes = d.scan("applicationContext.xml", text)
+        self.assertIsInstance(nodes, list)
+        self.assertGreater(len(nodes), 0)
+
+        all_refs = []
+        all_defs = []
+        for node in nodes:
+            all_refs.extend(node["refs"])
+            all_defs.extend(node["defs"])
+
+        # bean:myService should be defined
+        self.assertIn("bean:myService", all_defs)
+
+        # The property ref="myPort" should produce a ref to bean:myPort
+        self.assertIn("bean:myPort", all_refs)
+
+    def test_mybatis_xml_include_refid_resultmap_dynamic_table(self):
+        """4. MyBatis XML with valid public DOCTYPE (no network fetch),
+        same-namespace include refid, resultMap, FROM ledger.entry,
+        ${table} dynamic uncertainty."""
+        text = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE mapper PUBLIC '
+            '"-//mybatis.org//DTD Mapper 3.0//EN" '
+            '"http://mybatis.org/dtd/mybatis-3-mapper.dtd">\n'
+            '<mapper namespace="demo.LedgerMapper">\n'
+            '  <sql id="baseCols">id, name</sql>\n'
+            '  <select id="find" resultMap="ledgerMap">\n'
+            "    SELECT <include refid=\"baseCols\"/>\n"
+            "    FROM ledger.entry\n"
+            "    WHERE tbl = ${table}\n"
+            "  </select>\n"
+            '  <resultMap id="ledgerMap" type="demo.Ledger">\n'
+            '    <id property="id" column="id"/>\n'
+            "  </resultMap>\n"
+            "</mapper>\n"
+        )
+        nodes = d.scan("LedgerMapper.xml", text)
+        self.assertIsInstance(nodes, list)
+        self.assertGreater(len(nodes), 0)
+
+        all_refs = []
+        all_defs = []
+        uncertain_nodes = []
+        for node in nodes:
+            all_refs.extend(node["refs"])
+            all_defs.extend(node["defs"])
+            if node["uncertain"]:
+                uncertain_nodes.append(node)
+
+        # sql:ledger.entry should be referenced (FROM ledger.entry)
+        self.assertIn("sql:ledger.entry", all_refs)
+
+        # ${table} is dynamic — at least one node should be uncertain
+        self.assertGreater(len(uncertain_nodes), 0)
+
+        # include refid="baseCols" should produce a ref
+        self.assertIn("sql:baseCols", all_refs)
+
+    def test_xml_custom_entity_rejected(self):
+        """5. XML with custom entity definition should raise ValueError."""
+        text = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE beans [\n'
+            '  <!ENTITY myEntity "some value">\n'
+            ']>\n'
+            "<beans>\n"
+            '  <bean id="x" class="Y"/>\n'
+            "</beans>\n"
+        )
+        with self.assertRaises(ValueError):
+            d.scan("custom_entity.xml", text)
+
+    def test_sql_create_table_and_select_reference(self):
+        """6. SQL multi-line CREATE TABLE orders (...) and
+        SELECT * FROM orders; — refs and defs contain sql:orders
+        and resource:schema.sql."""
+        text = (
+            "CREATE TABLE orders (\n"
+            "  id INT PRIMARY KEY,\n"
+            "  name VARCHAR(255)\n"
+            ");\n"
+            "SELECT * FROM orders;\n"
+        )
+        nodes = d.scan("schema.sql", text)
+        self.assertIsInstance(nodes, list)
+        self.assertGreater(len(nodes), 0)
+
+        all_refs = []
+        all_defs = []
+        for node in nodes:
+            all_refs.extend(node["refs"])
+            all_defs.extend(node["defs"])
+
+        # sql:orders should be defined (CREATE TABLE)
+        self.assertIn("sql:orders", all_defs)
+
+        # sql:orders should be referenced (SELECT FROM orders)
+        self.assertIn("sql:orders", all_refs)
+
+        # resource:schema.sql should appear in defs
+        self.assertIn("resource:schema.sql", all_defs)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+修正最后一个include断言，MyBatis include 引用走完整 namespace 和 id，因此 xml内 refid=baseCols 的key是 call:demo.LedgerMapper.baseCols。sql:只用于物理表，不能用于include。补充断言 resultMap 对应 call:demo.LedgerMapper.ledgerMap，保留ledger.entry表校验。
+每个before是输入的唯一原样短片段，含缩进和换行，不重写其他地方。只输出一组JSON数组。
