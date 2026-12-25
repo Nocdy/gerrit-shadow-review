@@ -7,7 +7,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 
-from . import views
+from . import views, compact
 from .ledger import Ledger
 
 _PAGE_BYTES = views.PAGE.encode("utf-8")
@@ -54,7 +54,7 @@ def _detail_view(job: dict, blind: bool) -> dict:
             out["result"] = {k: res.get(k) for k in _RESULT_KEYS}
             findings = res.get("findings") or []
             out["result"]["findings"] = [
-                {"path": f.get("path", ""), "line": f.get("line"), "severity": f.get("severity", "")}
+                {"path": f.get("path", ""), "line": f.get("line"), "severity": f.get("severity", ""), **({"kind": f["kind"], "explanation": compact.describe(f["kind"])[0], "suggestion": compact.describe(f["kind"])[1]} if isinstance(f.get("kind"), str) and f["kind"] in compact.KINDS else {})}
                 for f in findings if isinstance(f, dict)
             ]
     return out

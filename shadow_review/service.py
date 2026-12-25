@@ -39,6 +39,8 @@ _CFG_OPTIONAL = frozenset({
     "approval_label", "approval_requirement", "submit_after_vote",
     "can_submit_attested", "required_checks", "verify_profile",
     "executor_url", "evidence_ttl_seconds",
+    "review_profile", "model_stream", "model_timeout_seconds",
+    "model_output_tokens", "batch_files", "batch_bytes",
 })
 
 _CFG_ALL = _CFG_REQUIRED | _CFG_OPTIONAL
@@ -71,6 +73,9 @@ _TYPE_MAP: dict[str, type | tuple[type, ...]] = {
     "submit_after_vote": bool, "can_submit_attested": bool,
     "required_checks": list, "verify_profile": str,
     "executor_url": str, "evidence_ttl_seconds": int,
+    "review_profile": str, "model_stream": bool,
+    "model_timeout_seconds": int, "model_output_tokens": int,
+    "batch_files": int, "batch_bytes": int,
 }
 
 _DEFAULTS: dict[str, Any] = {
@@ -85,6 +90,8 @@ _DEFAULTS: dict[str, Any] = {
     "submit_after_vote": False, "can_submit_attested": False,
     "required_checks": [], "verify_profile": "default",
     "executor_url": "", "evidence_ttl_seconds": 3600,
+    "review_profile": "standard", "model_stream": False,
+    "batch_files": 3, "batch_bytes": 8192,
 }
 
 _LIMITS: dict[str, int] = {
@@ -92,6 +99,8 @@ _LIMITS: dict[str, int] = {
     "deadline_seconds": 86400 * 30, "max_calls": 1000,
     "max_tokens": 10_000_000, "max_retries": 3,
     "evidence_ttl_seconds": 86400 * 365,
+    "model_timeout_seconds": 1800, "model_output_tokens": 2048,
+    "batch_files": 6, "batch_bytes": 32768,
 }
 
 # ---------------------------------------------------------------------------
@@ -256,6 +265,22 @@ def _validate_cfg(raw: dict) -> dict:
         if len(rc) != len(set(rc)):
             raise ValueError("required_checks must not contain duplicates")
 
+    if cfg.get("review_profile") not in ("standard", "slow"):
+        raise ValueError("review_profile must be standard or slow")
+
+    for key, lo, hi in (
+        ("model_timeout_seconds", 1, 1800),
+        ("model_output_tokens", 128, 2048),
+        ("batch_files", 1, 6),
+        ("batch_bytes", 1024, 32768),
+    ):
+        if key in cfg:
+            v = cfg[key]
+            if not isinstance(v, int) or isinstance(v, bool):
+                raise ValueError(f"{key}: must be a true integer")
+            if v < lo or v > hi:
+                raise ValueError(f"{key} must be in {lo}..{hi}")
+
     return cfg
 
 
@@ -276,6 +301,11 @@ def load_config(path: str) -> dict:
     if not isinstance(raw, dict):
         raise ValueError("config root must be a JSON object")
     cfg = _validate_cfg(raw)
+    rp = cfg.get("review_profile", "standard")
+    if "model_timeout_seconds" not in raw:
+        cfg["model_timeout_seconds"] = 120 if rp == "standard" else 480
+    if "model_output_tokens" not in raw:
+        cfg["model_output_tokens"] = 512 if rp == "standard" else 384
     cfg["config_id"] = _compute_config_id(cfg)
     return cfg
 

@@ -1,0 +1,8 @@
+qwen4:35b-a3b clean-three calls 2 seconds 4.53 verdict PASS locations [] reasons []
+qwen4:35b-a3b explicit-null calls 2 seconds 2.08 verdict ESCALATE locations [('NULL', 21, 'P0')] reasons ['model findings present']
+qwen4:35b-a3b clean-three calls 2 seconds 0.47 verdict PASS locations [] reasons []
+qwen4:35b-a3b explicit-null calls 2 seconds 1.88 verdict ESCALATE locations [('NULL', 21, 'P0')] reasons ['model findings present']
+gemma4:26b clean-three calls 2 seconds 7.05 verdict PASS locations [] reasons []
+gemma4:26b explicit-null calls 2 seconds 1.72 verdict ESCALATE locations [('NULL', 21, 'P0')] reasons ['model findings present']
+gemma4:26b clean-three calls 2 seconds 0.45 verdict PASS locations [] reasons []
+gemma4:26b explicit-null calls 2 seconds 1.46 verdict ESCALATE locations [('NULL', 21, 'P0')] reasons ['model findings present']

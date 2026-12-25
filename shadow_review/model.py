@@ -6,6 +6,8 @@ import http.client
 import urllib.request
 import urllib.error
 from email.utils import parsedate_to_datetime
+import math
+import contextlib
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
@@ -197,7 +199,10 @@ def _build_system_prompt(review_role: Optional[str] = None) -> str:
         "Set rule_id to 'SQL_DELETE_ALL'.\n"
         "3. TECH_REVIEW (severity P0 to P3, estimate only): "
         "Any other non-conflict risk in .java or .sql files, "
-        "such as potential bugs, security issues, or code quality concerns. "
+        "Report only actionable technical defects newly introduced by this change. "
+        "Ignore style and naming issues. "
+        "For each finding, describe the trigger condition and the impact. "
+        "If necessary context is missing, set complete to false. "
         "Set rule_id to 'TECH_REVIEW'. "
         "You must also provide a non-empty 'explanation' string describing "
         "the risk and a non-empty 'suggestion' string with a recommended fix.\n"
@@ -373,6 +378,34 @@ def _build_user_content(snapshot: Dict[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
+@contextlib.contextmanager
+def _deadline_guard(response, deadline):
+    import socket, threading
+    timer = None
+    try:
+        if deadline is not None:
+            try:
+                sock = response.fp.raw._sock
+            except AttributeError:
+                sock = None
+            if sock is not None:
+                remaining = deadline - time.time()
+                if remaining <= 0:
+                    raise TimeoutError()
+                def _kill():
+                    try:
+                        sock.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+                timer = threading.Timer(remaining, _kill)
+                timer.daemon = True
+                timer.start()
+        yield
+    finally:
+        if timer is not None:
+            timer.cancel()
+
+
 def review(
     snapshot: Dict[str, Any],
     replay: Optional[str],
@@ -383,12 +416,16 @@ def review(
     require_key: bool = False,
     review_role: Optional[str] = None,
     max_output_tokens: Optional[int] = None,
+    compact_mode: bool = False,
+    stream: bool = False,
+    timeout_seconds: int = 120,
+    deadline: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Review a snapshot for code issues.
 
     In replay mode (replay is not None), reads a local JSON file.
-    In live mode, sends a single non-streaming POST to model_url.
+    In live mode, sends a POST to model_url (streaming or non-streaming).
 
     Args:
         snapshot: Dictionary with 'change' and 'lines' fields.
@@ -440,6 +477,19 @@ def review(
         if isinstance(max_output_tokens, bool) or not isinstance(max_output_tokens, int) or max_output_tokens <= 0:
             raise GatewayError("invalid")
 
+    # Validate new keyword-only parameters
+    if not isinstance(compact_mode, bool):
+        raise GatewayError("invalid")
+    if not isinstance(stream, bool):
+        raise GatewayError("invalid")
+    if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or timeout_seconds < 1 or timeout_seconds > 1800:
+        raise GatewayError("invalid")
+    if deadline is not None:
+        if isinstance(deadline, bool) or not isinstance(deadline, (int, float)) or not math.isfinite(deadline) or deadline <= 0:
+            raise GatewayError("invalid")
+        if time.time() >= deadline:
+            raise GatewayError("temporary")
+
     # Validate URL
     _validate_model_url(model_url)
 
@@ -467,8 +517,14 @@ def review(
             raise GatewayError("invalid")
 
     # Build request
-    system_prompt = _build_system_prompt(review_role)
-    user_content = _build_user_content(snapshot)
+    if compact_mode:
+        from .compact import system as _compact_system
+        from .compact import user as _compact_user
+        system_prompt = _compact_system(review_role)
+        user_content = _compact_user(snapshot)
+    else:
+        system_prompt = _build_system_prompt(review_role)
+        user_content = _build_user_content(snapshot)
 
     request_body: Dict[str, Any] = {
         "model": model_name,
@@ -476,13 +532,16 @@ def review(
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ],
-        "stream": False,
+        "stream": stream,
         "response_format": {"type": "json_object"},
         "reasoning_effort": "none",
     }
 
     if max_output_tokens is not None:
         request_body["max_tokens"] = max_output_tokens
+
+    if compact_mode:
+        request_body["temperature"] = 0
 
     headers: Dict[str, str] = {"Content-Type": "application/json"}
     if resolved_key is not None:
@@ -503,12 +562,34 @@ def review(
         proxy_handler = urllib.request.ProxyHandler({})
         opener = urllib.request.build_opener(_NoRedirect, proxy_handler)
 
+        # Compute effective socket timeout
+        _effective_timeout = timeout_seconds
+        if deadline is not None:
+            _remaining = deadline - time.time()
+            if _remaining <= 0:
+                raise GatewayError("temporary")
+            _effective_timeout = min(timeout_seconds, _remaining)
+        _effective_timeout = max(0.001, _effective_timeout)
+
         try:
-            with opener.open(req, timeout=_TIMEOUT) as response:
-                # Read with size limit
-                content = response.read(_MAX_BYTES + 1)
-                if len(content) > _MAX_BYTES:
-                    _kind = "invalid"
+            with opener.open(req, timeout=_effective_timeout) as response, _deadline_guard(response, deadline):
+                if stream:
+                    from .streaming import read_stream
+                    try:
+                        envelope = read_stream(response, deadline, _MAX_BYTES)
+                    except ValueError:
+                        _kind = "invalid"
+                    except OSError:
+                        _kind = "temporary"
+                    if _kind is None and deadline is not None and time.time() > deadline:
+                        _kind = "temporary"
+                else:
+                    # Read with size limit
+                    content = response.read(_MAX_BYTES + 1)
+                    if len(content) > _MAX_BYTES:
+                        _kind = "invalid"
+                    if _kind is None and deadline is not None and time.time() > deadline:
+                        _kind = "temporary"
         except urllib.error.HTTPError as exc:
             code = exc.code
             exc.close()
@@ -536,11 +617,12 @@ def review(
             _kind = "temporary"
 
         if _kind is None:
-            # Parse the HTTP response envelope
-            try:
-                envelope = _parse_json(content)
-            except (json.JSONDecodeError, UnicodeDecodeError, ValueError, RecursionError):
-                _kind = "invalid"
+            if not stream:
+                # Parse the HTTP response envelope
+                try:
+                    envelope = _parse_json(content)
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError, RecursionError):
+                    _kind = "invalid"
 
             if _kind is None and not isinstance(envelope, dict):
                 _kind = "invalid"
@@ -607,7 +689,11 @@ def review(
 
             if _kind is None:
                 try:
-                    validated = _validate_report(report)
+                    if compact_mode:
+                        from .compact import validate as _compact_validate
+                        validated = _compact_validate(report, snapshot)
+                    else:
+                        validated = _validate_report(report)
                 except (ValueError, TypeError, KeyError, RecursionError):
                     _kind = "invalid"
                 else:

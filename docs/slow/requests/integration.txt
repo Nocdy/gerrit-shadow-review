@@ -1,0 +1,516 @@
+请只输出 tests/test_slow_path.py 完整Python3.12 unittest代码围栏，不调用工具。所需参考文件完整附在后面。通过 import test_full_path as base（不能 from import TestFullPath 以免发现器重复），组合使用 base.TestFullPath() 在每次 setUp 手动调用其 setUp() 并 addCleanup(instance.tearDown)。设置 instance.cfg['review_profile']='slow'。另起 loopback ThreadingHTTPServer 作为真实 SSE 模型，或复用附带的 import test_slow_transport as wire 的 wire._Handler、wire._sse_events([json.dumps(report)])；务必设置 server.raw 为 (bytes,"text/event-stream")，cfg 设置 model_url 及 model_stream=True。原 Site 仍模拟 Gerrit 与CI。调用 instance._run_process()，真实经过 engine、gateway、policy、ledger 与假站点，勿 mock。
+用例1. 合法报告 complete True covered [1] findings []，live 模式允许一张+2和一次按SHA submit，断言MERGED；重跑不重复。2. 报告漏文件 covered [] 或 complete False 均不得投票提交；每次 setUp 隔离。3. 设置 site.file='cleanup.sql' 和 site.line='DELETE FROM users;' 并 risk_patterns=['*.sql']，HOLD 且模型请求次数0，检查台账 findings 都是字典且不含 quote。4. shadow 模式，给出 Java 故障新增行例如 'int n = x.length();'，用 {'file':1,'line':1,'kind':'NULL','evidence':'x.length()', 'severity':'P1','trigger':'x null','impact':'NPE','fix':'check x'} 在模型两次报告中。断言 ESCALATE、没有 Gerrit 写入、台账和结果不含自由文本；调用 console._detail_view(job,True) 不含result，_detail_view(job,False) 的 findings[0] 有可信 kind 和中文说明。5. 已有额外关联成员时即使模型干净也不得投票提交。尽量少写，真实断言，不依赖已有项目之外的库，服务器妥善关闭。
+
+
+--- tests/test_full_path.py ---
+import unittest
+import time
+import tempfile
+import os
+import json
+import hashlib
+from unittest.mock import patch
+from site_fixture import Site
+from shadow_review import engine, ledger, gerrit
+
+
+class TestFullPath(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self.db_path = os.path.join(self.tmpdir, 'jobs.db')
+        self.ci_dir = os.path.join(self.tmpdir, 'ci')
+        os.makedirs(self.ci_dir, exist_ok=True)
+        self.site = Site()
+        self.site.__enter__()
+        self.cfg = {
+            'project': 'demo',
+            'gerrit_url': self.site.url,
+            'db': self.db_path,
+            'model_url': self.site.model_url,
+            'model_name': 'local',
+            'mode': 'live',
+            'writeback': True,
+            'auto_merge': True,
+            'submit_after_vote': True,
+            'server_guard': True,
+            'can_submit_attested': True,
+            'approval_label': 'Code-Review',
+            'approval_requirement': 'Code-Review',
+            'allow_branches': ['develop'],
+            'deny_branches': ['main', 'master', 'release/*', 'hotfix/*'],
+            'exempt_ids': [],
+            'reviewers': ['owner'],
+            'max_files': 15,
+            'max_lines': 500,
+            'risk_patterns': [],
+            'poll_seconds': 30,
+            'deadline_seconds': 3600,
+            'max_calls': 10,
+            'max_tokens': 100000,
+            'max_retries': 3,
+            'verify_type': 'ci',
+            'ci_dir': self.ci_dir,
+            'required_checks': ['unit'],
+            'verify_profile': 'default',
+            'evidence_ttl_seconds': 3600,
+        }
+        self._write_ci_evidence()
+
+    def tearDown(self):
+        self.site.__exit__(None, None, None)
+        import shutil
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _write_ci_evidence(self):
+        sha = self.site.sha
+        base = self.site.base
+        fname = f"42-1-{sha}-{base}.json"
+        evidence = {
+            "project": "demo",
+            "revision_sha": sha,
+            "base_sha": base,
+            "profile": "default",
+            "status": "SUCCESS",
+            "completed_at": time.time(),
+            "checks": {
+                "unit": {"status": "SUCCESS", "run": 10, "failed": 0, "skipped": 0}
+            }
+        }
+        with open(os.path.join(self.ci_dir, fname), 'w') as f:
+            json.dump(evidence, f)
+
+    def _run_process(self, api_key='test-model-key'):
+        with patch.dict(os.environ, {
+            'REVIEW_GERRIT_USERNAME': 'robot',
+            'REVIEW_GERRIT_TOKEN': 'local-token',
+        }):
+            db = ledger.Ledger(self.db_path)
+            client = gerrit.Gerrit(self.cfg)
+            job = engine.process(self.cfg, db, client, 42, api_key=api_key)
+            db.close()
+            return job
+
+    def test_1_normal_green_path(self):
+        """Normal version green path: +2 vote, submit with correct SHA, MERGED state."""
+        job = self._run_process()
+        self.assertIsNotNone(job, "Job should not be None")
+        self.assertEqual(job.get('state'), 'MERGED', f"Expected MERGED state, got {job.get('state')}")
+        
+        # Check Gerrit POSTs: should have +2 review and submit
+        posts = self.site.posts
+        review_posts = [p for p in posts if '/review' in p[0]]
+        submit_posts = [p for p in posts if '/submit' in p[0]]
+        
+        self.assertEqual(len(review_posts), 1, f"Expected 1 review post, got {len(review_posts)}")
+        self.assertEqual(len(submit_posts), 1, f"Expected 1 submit post, got {len(submit_posts)}")
+        
+        # Verify review has Code-Review +2
+        review_body = review_posts[0][1]
+        self.assertEqual(review_body.get('labels'), {'Code-Review': 2}, "Review labels should be exactly {'Code-Review': 2}")
+        
+        # Verify submit uses correct SHA in path
+        self.assertIn(self.site.sha, submit_posts[0][0], "Submit path should reference correct SHA")
+        self.assertEqual(submit_posts[0][1], {}, "Submit body should be empty dict")
+        
+        # Restart with new Ledger, same DB, process again - no second remote action
+        posts_before = len(self.site.posts)
+        job2 = self._run_process()
+        posts_after = len(self.site.posts)
+        self.assertEqual(posts_before, posts_after, "No new remote actions on restart")
+
+    def test_2_blocked_scenarios(self):
+        """group=True, hidden>0, block=True, branch='main' should never approve or submit."""
+        # Test group=True
+        self.site.group = True
+        self.db_path = os.path.join(self.tmpdir, 'jobs_group.db')
+        self.cfg['db'] = self.db_path
+        job = self._run_process()
+        self.assertNotEqual(job.get('state'), 'MERGED', "group=True should not merge")
+        self.assertFalse(any('/submit' in p[0] for p in self.site.posts), "group=True should not submit")
+        self.assertFalse(any('labels' in p[1] for p in self.site.posts if '/review' in p[0]), "group=True should not have labels")
+        
+        # Reset
+        self.site.group = False
+        self.site.posts.clear()
+        
+        # Test hidden>0
+        self.site.hidden = 5
+        self.db_path = os.path.join(self.tmpdir, 'jobs_hidden.db')
+        self.cfg['db'] = self.db_path
+        job = self._run_process()
+        self.assertNotEqual(job.get('state'), 'MERGED', "hidden>0 should not merge")
+        self.assertFalse(any('/submit' in p[0] for p in self.site.posts), "hidden>0 should not submit")
+        self.assertFalse(any('labels' in p[1] for p in self.site.posts if '/review' in p[0]), "hidden>0 should not have labels")
+        
+        # Reset
+        self.site.hidden = 0
+        self.site.posts.clear()
+        
+        # Test block=True
+        self.site.block = True
+        self.db_path = os.path.join(self.tmpdir, 'jobs_block.db')
+        self.cfg['db'] = self.db_path
+        job = self._run_process()
+        self.assertNotEqual(job.get('state'), 'MERGED', "block=True should not merge")
+        self.assertFalse(any('/submit' in p[0] for p in self.site.posts), "block=True should not submit")
+        self.assertFalse(any('labels' in p[1] for p in self.site.posts if '/review' in p[0]), "block=True should not have labels")
+        
+        # Reset
+        self.site.block = False
+        self.site.posts.clear()
+        
+        # Test branch='main' (denied)
+        self.site.branch = 'main'
+        self.db_path = os.path.join(self.tmpdir, 'jobs_main.db')
+        self.cfg['db'] = self.db_path
+        job = self._run_process()
+        self.assertNotEqual(job.get('state'), 'MERGED', "branch='main' should not merge")
+        self.assertFalse(any('/submit' in p[0] for p in self.site.posts), "branch='main' should not submit")
+        self.assertFalse(any('labels' in p[1] for p in self.site.posts if '/review' in p[0]), "branch='main' should not have labels")
+
+    def test_3_advance_on_vote(self):
+        """advance_on_vote=True: after +2, SHA changes, should never submit."""
+        self.site.advance_on_vote = True
+        original_sha = self.site.sha
+        
+        job = self._run_process()
+        
+        # After advance_on_vote, SHA should have changed
+        self.assertNotEqual(self.site.sha, original_sha, "SHA should change after vote")
+        
+        # Should not have submitted
+        submit_posts = [p for p in self.site.posts if '/submit' in p[0]]
+        self.assertEqual(len(submit_posts), 0, "Should not submit after SHA change")
+
+    def test_4_exempt_ids(self):
+        """exempt_ids=[19] with voted=True: zero model, zero vote, single submit, verdict=None."""
+        self.cfg['exempt_ids'] = [19]
+        self.site.voted = True
+        
+        job = self._run_process()
+        
+        # Should have submitted without voting
+        submit_posts = [p for p in self.site.posts if '/submit' in p[0]]
+        review_posts = [p for p in self.site.posts if '/review' in p[0]]
+        
+        self.assertEqual(len(submit_posts), 1, "Exempt should submit once")
+        self.assertEqual(len(review_posts), 0, "Exempt should not vote")
+        self.assertEqual(self.site.model_calls, 0, "Exempt should not call model")
+        
+        # verdict should be None for exempt
+        result = job.get('result', {})
+        self.assertIsNone(result.get('verdict'), "Exempt verdict should be None")
+        
+        # Reset and test voted=False with new db
+        self.site.merged = False
+        self.site.posts.clear()
+        self.site.voted = False
+        self.site.model_calls = 0
+        self.db_path = os.path.join(self.tmpdir, 'jobs_exempt2.db')
+        self.cfg['db'] = self.db_path
+        
+        job = self._run_process()
+        submit_posts = [p for p in self.site.posts if '/submit' in p[0]]
+        review_posts = [p for p in self.site.posts if '/review' in p[0]]
+        self.assertEqual(len(submit_posts), 0, "Exempt with voted=False should not submit")
+        self.assertEqual(len(review_posts), 0, "Exempt with voted=False should not vote")
+
+    def test_5_429_rate_limit(self):
+        """429 response: WAITING_MODEL state, restart doesn't increase model count."""
+        self.site.status_code = 429
+        
+        job = self._run_process()
+        self.assertEqual(job.get('state'), 'WAITING_MODEL', f"Expected WAITING_MODEL, got {job.get('state')}")
+        
+        model_calls_before = self.site.model_calls
+        
+        # Restart and process again
+        job2 = self._run_process()
+        model_calls_after = self.site.model_calls
+        
+        self.assertEqual(model_calls_before, model_calls_after, "Model count should not increase on restart after 429")
+        
+        # No actions should have been taken
+        self.assertEqual(len(self.site.posts), 0, "No Gerrit actions on 429")
+
+    def test_6_shadow_mode_and_sql(self):
+        """Shadow mode with SQL file: HOLD, no Gerrit writes. Live mode with SQL: unresolved comments."""
+        # Shadow mode test
+        self.cfg['mode'] = 'shadow'
+        self.site.file = 'cleanup.sql'
+        self.site.line = 'DELETE FROM demo;'
+        
+        job = self._run_process()
+        self.assertEqual(job.get('state'), 'SHADOW_DONE', f"Shadow SQL should SHADOW_DONE, got {job.get('state')}")
+        self.assertEqual(job.get('result', {}).get('verdict'), 'HOLD', f"Shadow verdict should be HOLD, got {job.get('result', {}).get('verdict')}")
+        self.assertEqual(len(self.site.posts), 0, "Shadow mode should not write to Gerrit")
+        
+        # Reset for live mode
+        self.cfg['mode'] = 'live'
+        self.site.posts.clear()
+        self.db_path = os.path.join(self.tmpdir, 'jobs_live_sql.db')
+        self.cfg['db'] = self.db_path
+        
+        # Live mode with SQL
+        job = self._run_process()
+        
+        # Should have review with comments about SQL
+        review_posts = [p for p in self.site.posts if '/review' in p[0]]
+        self.assertGreater(len(review_posts), 0, "Live SQL should have review comments")
+        
+        # Check for unresolved comments
+        review_body = review_posts[0][1]
+        comments = review_body.get('comments', {})
+        self.assertIn('cleanup.sql', comments, "Should have comment on cleanup.sql")
+        self.assertEqual(comments['cleanup.sql'][0].get('line'), 1, "Comment line should be 1")
+        self.assertTrue(comments['cleanup.sql'][0].get('unresolved'), "Comment should be unresolved")
+        self.assertNotIn('labels', review_body, "SQL should not have labels")
+
+    def test_7_lost_submit_response(self):
+        """Lost submit response: restart doesn't duplicate submit."""
+        self.site.lose_submit = True
+        
+        job = self._run_process()
+        
+        # Count submit attempts
+        submit_posts = [p for p in self.site.posts if '/submit' in p[0]]
+        submit_count_before = len(submit_posts)
+        self.assertGreaterEqual(submit_count_before, 1, "Should have at least one submit attempt")
+        
+        # Restart and process again
+        job2 = self._run_process()
+        
+        submit_posts_after = [p for p in self.site.posts if '/submit' in p[0]]
+        submit_count_after = len(submit_posts_after)
+        
+        # Should not have duplicate submit (idempotency)
+        self.assertEqual(submit_count_before, submit_count_after, "Should not duplicate submit on restart")
+        self.assertEqual(job2.get('state'), 'MERGED', "After restart should be MERGED")
+
+    def test_8_submit_after_vote_false(self):
+        """submit_after_vote=False: only vote, no submit."""
+        self.cfg['submit_after_vote'] = False
+        
+        job = self._run_process()
+        
+        # Should have review but no submit
+        review_posts = [p for p in self.site.posts if '/review' in p[0]]
+        submit_posts = [p for p in self.site.posts if '/submit' in p[0]]
+        
+        self.assertEqual(len(review_posts), 1, "Should have exactly one review vote")
+        self.assertEqual(len(submit_posts), 0, "Should not submit when submit_after_vote=False")
+        self.assertEqual(review_posts[0][1].get('labels'), {'Code-Review': 2}, "Review should have +2 vote")
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+
+--- tests/test_slow_transport.py ---
+import io
+import json
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from shadow_review import model, streaming
+
+
+def _sse_events(chunks, *, stop=True, finish_reason="stop", index=0,
+                content=None, extra=None):
+    """Build SSE wire bytes. Each event carries index=0 unless overridden."""
+    parts = []
+    for chunk in chunks:
+        parts.append(
+            f"data: {json.dumps({'choices': [{'index': index, 'delta': {'content': chunk}, 'finish_reason': None}]})}\n\n"
+        )
+    if stop:
+        parts.append(
+            f"data: {json.dumps({'choices': [{'index': index, 'delta': {}, 'finish_reason': finish_reason}]})}\n\n"
+        )
+    if extra:
+        parts.append(extra)
+    parts.append("data: [DONE]\n\n")
+    return "".join(parts).encode()
+
+
+def _json_body(text, *, finish_reason="stop", role="assistant", index=0,
+               tool_calls=None):
+    message = {"role": role, "content": text}
+    if tool_calls is not None:
+        message["tool_calls"] = tool_calls
+    return json.dumps({
+        "choices": [{"index": index, "finish_reason": finish_reason, "message": message}]
+    }).encode()
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(length) if length else b""
+        self.server.captured_body = body
+        self.server.captured_auth = self.headers.get("Authorization")
+        status = getattr(self.server, "status", 200)
+        raw = getattr(self.server, "raw", None)
+        if raw is not None:
+            payload, ctype = raw
+        else:
+            payload = _json_body(
+                '{"complete":true,"covered":[1],"findings":[]}'
+            ).decode()
+            ctype = "application/json"
+        data = payload.encode() if isinstance(payload, str) else payload
+        self.send_response(status)
+        if status == 429:
+            self.send_header("Retry-After", "13")
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class TestSlowTransport(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        cls.server.status = 200
+        cls.server.raw = None
+        cls.server.captured_body = b""
+        cls.server.captured_auth = None
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}/v1/chat/completions"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join(timeout=5)
+
+    def setUp(self):
+        self.server.status = 200
+        self.server.raw = None
+        self.server.captured_body = b""
+        self.server.captured_auth = None
+
+    def _call(self, **overrides):
+        kwargs = dict(
+            snapshot={"lines": {"A.java": {"9": "int x=1;"}}},
+            replay=None,
+            model_url=self.url,
+            model_name="demo",
+            api_key="local-key-42",
+            review_role="main",
+            compact_mode=True,
+            stream=True,
+            timeout_seconds=5,
+            max_output_tokens=384,
+            deadline=time.time() + 10,
+        )
+        kwargs.update(overrides)
+        return model.review(**kwargs)
+
+    # ---- happy paths ----
+
+    def test_stream_success(self):
+        self.server.raw = (
+            _sse_events(["{\"com", "plete\":true,", "\"covered\":[1],\"findings\":[]}"]),
+            "text/event-stream",
+        )
+        result = self._call()
+        self.assertEqual(result, {"complete": True, "findings": []})
+
+    def test_json_success(self):
+        self.server.raw = (
+            _json_body('{"complete":true,"covered":[1],"findings":[]}'),
+            "application/json",
+        )
+        result = self._call(stream=False)
+        self.assertEqual(result, {"complete": True, "findings": []})
+
+    def test_request_fields_and_auth(self):
+        self.server.raw = (
+            _sse_events(["{\"complete\":true,\"covered\":[1],\"findings\":[]}"]),
+            "text/event-stream",
+        )
+        self._call()
+        body = json.loads(self.server.captured_body)
+        self.assertTrue(body["stream"])
+        self.assertEqual(body["max_tokens"], 384)
+        self.assertEqual(self.server.captured_auth, "Bearer local-key-42")
+        self.assertNotIn(b"local-key-42", self.server.captured_body)
+
+    # ---- GatewayError kinds ----
+
+    def test_gateway_error_kinds(self):
+        good = '{"complete":true,"covered":[1],"findings":[]}'
+        cases = [
+            ("deadline", dict(deadline=time.time() - 1), "temporary"),
+            ("sse_no_done", dict(
+                raw=(_sse_events([good], stop=True).replace(b"data: [DONE]\n\n", b""), "text/event-stream"),
+            ), "temporary"),
+            ("auth_401", dict(status=401), "auth"),
+            ("rate_429", dict(status=429), "rate"),
+            ("missing_stop", dict(
+                raw=(_sse_events([good], stop=False), "text/event-stream"),
+            ), "invalid"),
+            ("length", dict(
+                raw=(_sse_events([good], finish_reason="length"), "text/event-stream"),
+            ), "invalid"),
+            ("bad_covered", dict(
+                raw=(_sse_events(['{"complete":true,"covered":[99],"findings":[]}']), "text/event-stream"),
+            ), "invalid"),
+            ("dup_field", dict(
+                raw=(_sse_events(['{"complete":true,"complete":true,"covered":[1],"findings":[]}']), "text/event-stream"),
+            ), "invalid"),
+            ("echo_key", dict(
+                raw=(_sse_events(['{"complete":true,"covered":[1],"findings":[],"key":"local-key-42"}']), "text/event-stream"),
+            ), "invalid"),
+            ("tool_call", dict(
+                raw=(_json_body(good, tool_calls=[{"id": "1", "type": "function", "function": {"name": "x", "arguments": "{}"}}]), "application/json"),
+            ), "invalid"),
+            ("wrong_role", dict(
+                raw=(_json_body(good, role="user"), "application/json"),
+            ), "invalid"),
+            ("multi_choice", dict(
+                raw=(json.dumps({"choices": [
+                    {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": good}},
+                    {"index": 1, "finish_reason": "stop", "message": {"role": "assistant", "content": good}},
+                ]}).encode(), "application/json"),
+            ), "invalid"),
+        ]
+        for name, overrides, expected_kind in cases:
+            with self.subTest(name):
+                self.server.status = overrides.pop("status", 200)
+                self.server.raw = overrides.pop("raw", None)
+                try:
+                    with self.assertRaises(model.GatewayError) as ctx:
+                        if self.server.raw and self.server.raw[1] == "application/json":
+                            self._call(stream=False, **overrides)
+                        else:
+                            self._call(**overrides)
+                    self.assertEqual(ctx.exception.kind, expected_kind)
+                finally:
+                    self.server.status = 200
+                    self.server.raw = None
+
+    # ---- streaming.read_stream ----
+
+    def test_read_stream_large_event(self):
+        big = "x" * (67 * 1024)
+        raw = _sse_events([big])
+        result = streaming.read_stream(io.BytesIO(raw), time.time() + 5, 256 * 1024)
+        self.assertEqual(result["choices"][0]["message"]["content"], big)
+
+    def test_read_stream_limit_exceeded(self):
+        raw = _sse_events(["y" * 4096])
+        with self.assertRaises(ValueError):
+            streaming.read_stream(io.BytesIO(raw), time.time() + 5, 2048)
+
+
+if __name__ == "__main__":
+    unittest.main()

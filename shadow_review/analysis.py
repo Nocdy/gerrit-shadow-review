@@ -14,7 +14,7 @@ _VALID_REASONS = frozenset({
 
 _AUTO_EXTS = ('.java', '.sql')
 _MAX_OUTPUT = 512
-_PROMPT_VER = '1'
+_PROMPT_VER = '2'
 
 _TECH_EXT = ('.java', '.sql')
 
@@ -78,6 +78,10 @@ def _fingerprint(cfg: dict, snap: dict, checks: dict) -> str:
         'max_retries': cfg.get('max_retries', 3),
         'max_files': cfg.get('max_files', 50),
         'max_lines': cfg.get('max_lines', 5000),
+        'model_stream': cfg.get('model_stream', False),
+        'model_output_tokens': cfg.get('model_output_tokens', 512),
+        'model_timeout_seconds': cfg.get('model_timeout_seconds', 120),
+        'review_profile': cfg.get('review_profile', ''),
     }
     payload = {
         'schema': _FP_SCHEMA,
@@ -167,7 +171,7 @@ def _reserve(cfg: dict, checks: dict, scoped_snap: dict, path: str, role: str) -
     sys_prompt = model._build_system_prompt(role)
     user_content = model._build_user_content(scoped_snap)
     input_bytes = len(sys_prompt.encode('utf-8')) + len(user_content.encode('utf-8')) + 256
-    total_needed = tokens_used + input_bytes + _MAX_OUTPUT
+    total_needed = tokens_used + input_bytes + cfg.get('model_output_tokens', 512)
     if total_needed > max_tokens:
         return False
     # Atomic deduction of all three counters
@@ -376,15 +380,21 @@ def _build_result(
 
 
 def _deduplicate_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Deduplicate findings by (rule_id, path, line)."""
-    seen: set[tuple] = set()
-    result: list[dict[str, Any]] = []
+    """Deduplicate findings by (rule_id, path, line), keeping highest severity."""
+    _sev_rank = {'P0': 0, 'P1': 1, 'P2': 2, 'P3': 3}
+    best: dict[tuple, dict[str, Any]] = {}
+    order: list[tuple] = []
     for f in findings:
         key = (f.get('rule_id'), f.get('path'), f.get('line'))
-        if key not in seen:
-            seen.add(key)
-            result.append(f)
-    return result
+        if key not in best:
+            order.append(key)
+            best[key] = f
+        else:
+            cur = _sev_rank.get(best[key].get('severity', 'P3'), 3)
+            new = _sev_rank.get(f.get('severity', 'P3'), 3)
+            if new < cur:
+                best[key] = f
+    return [best[k] for k in order]
 
 
 def _check_snap_valid(cfg: dict, snap: dict) -> list[str]:
@@ -459,6 +469,10 @@ def assess(
     api_key: str | None = None,
 ) -> dict[str, Any]:
     """Assess a snapshot for review. Returns result dict."""
+    if cfg.get('review_profile') == 'slow':
+        from . import efficient
+        return efficient.assess(cfg, snap, checks, api_key)
+
     reasons: list[str] = []
     all_findings: list[dict[str, Any]] = []
 
@@ -586,7 +600,10 @@ def assess(
                         model_name=cfg['model_name'],
                         api_key=api_key,
                         review_role=role,
-                        max_output_tokens=_MAX_OUTPUT,
+                        max_output_tokens=cfg.get('model_output_tokens', 512),
+                        stream=cfg.get('model_stream', False),
+                        timeout_seconds=cfg.get('model_timeout_seconds', 120),
+                        deadline=checks.get('deadline'),
                     )
                 except model.GatewayError as e:
                     if e.kind in ('rate', 'temporary'):
@@ -665,6 +682,20 @@ def assess(
     for path in sorted(needs_independent):
         indep_key = _unit_key(path, 'independent')
         if indep_key in units_done:
+            # Rebuild main and independent key sets from records to detect severity disagreement on restart
+            main_keys_restart = set()
+            unit = next(u for u in units if u['path'] == path)
+            for role in unit['roles']:
+                mk = _unit_key(path, role)
+                if mk in records:
+                    for rec in records[mk]:
+                        main_keys_restart.add((rec.get('rule_id'), rec.get('line'), rec.get('severity')))
+            indep_keys_restart = set()
+            if indep_key in records:
+                for rec in records[indep_key]:
+                    indep_keys_restart.add((rec.get('rule_id'), rec.get('line'), rec.get('severity')))
+            if main_keys_restart != indep_keys_restart:
+                reasons.append(f'Independent review disagrees with main for {path}')
             continue
 
         if not _check_deadline(checks):
@@ -708,7 +739,10 @@ def assess(
                 model_name=cfg['model_name'],
                 api_key=api_key,
                 review_role='independent',
-                max_output_tokens=_MAX_OUTPUT,
+                max_output_tokens=cfg.get('model_output_tokens', 512),
+                stream=cfg.get('model_stream', False),
+                timeout_seconds=cfg.get('model_timeout_seconds', 120),
+                deadline=checks.get('deadline'),
             )
         except model.GatewayError as e:
             if e.kind in ('rate', 'temporary'):
@@ -764,10 +798,10 @@ def assess(
         main_keys = set()
         for f in all_findings:
             if f.get('path') == path:
-                main_keys.add((f.get('rule_id'), f.get('line')))
+                main_keys.add((f.get('rule_id'), f.get('line'), f.get('severity')))
         indep_keys = set()
         for f in indep_findings:
-            indep_keys.add((f.get('rule_id'), f.get('line')))
+            indep_keys.add((f.get('rule_id'), f.get('line'), f.get('severity')))
 
         if main_keys != indep_keys:
             reasons.append(f'Independent review disagrees with main for {path}')
@@ -826,6 +860,10 @@ def fallback(
     reason: str,
 ) -> dict[str, Any]:
     """Fallback when model is unavailable. Never returns PASS."""
+    if cfg.get('review_profile') == 'slow':
+        from . import efficient
+        return efficient.fallback(cfg, snap, checks, reason)
+
     if reason not in _VALID_REASONS:
         reason = 'incomplete'
 

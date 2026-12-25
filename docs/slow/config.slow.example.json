@@ -1,0 +1,58 @@
+{
+  "project": "demo",
+  "gerrit_url": "https://gerrit.example.invalid",
+  "db": "./review-state/slow-shadow.db",
+  "model_url": "https://model.example.invalid/v1/chat/completions",
+  "model_name": "REPLACE_WITH_GATEWAY_MODEL_ID",
+  "mode": "shadow",
+  "writeback": false,
+  "auto_merge": false,
+  "server_guard": false,
+  "submit_after_vote": false,
+  "can_submit_attested": false,
+  "approval_label": "Code-Review",
+  "approval_requirement": "Code-Review",
+  "allow_branches": [
+    "develop"
+  ],
+  "deny_branches": [
+    "main",
+    "master",
+    "release/*",
+    "hotfix/*"
+  ],
+  "exempt_ids": [],
+  "reviewers": [],
+  "verify_type": "ci",
+  "ci_dir": "./review-state/ci",
+  "verify_profile": "default",
+  "required_checks": [
+    "unit"
+  ],
+  "evidence_ttl_seconds": 3600,
+  "poll_seconds": 60,
+  "max_files": 15,
+  "max_lines": 500,
+  "risk_patterns": [
+    "*[Aa]uth*",
+    "*[Ff]und*",
+    "*[Pp]ayment*",
+    "*[Bb]atch*",
+    "*[Mm]igration*",
+    "*policy*",
+    "*Policy*",
+    "*security*",
+    "*Security*",
+    "*.sql"
+  ],
+  "deadline_seconds": 3600,
+  "max_calls": 10,
+  "max_tokens": 80000,
+  "max_retries": 3,
+  "review_profile": "slow",
+  "batch_files": 3,
+  "batch_bytes": 8192,
+  "model_stream": false,
+  "model_timeout_seconds": 480,
+  "model_output_tokens": 384
+}

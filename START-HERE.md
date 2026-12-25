@@ -1,6 +1,14 @@
+# Gerrit 评审服务 0.3.0
+
+**慢模型接入**　[运行与配置](docs/slow/README.md) · [内网增量提示词](docs/slow/INTRANET.md) · [实测结果](docs/slow/ACCEPTANCE.md) · [配置样例](docs/slow/config.slow.example.json)
+
+内网已有 0.2 服务时，先比较现场鉴权和任务表，再按增量卡接入。只有 0.1 影子命令时，先按下方 0.2 任务卡建立服务。0.3 保留标准档与原有命令。写回、自动投票和合入均默认关闭。
+
+---
+
 # Gerrit 评审服务 0.2.0
 
-**当前交付**　[内网升级任务卡](docs/full/INTRANET.md) · [服务配置与启动](docs/full/README.md) · [Code-Review +2 现场验收](docs/full/GERRIT.md) · [离线测试记录](docs/full/ACCEPTANCE.md)
+**0.2 基线**　[内网升级任务卡](docs/full/INTRANET.md) · [服务配置与启动](docs/full/README.md) · [Code-Review +2 现场验收](docs/full/GERRIT.md) · [离线测试记录](docs/full/ACCEPTANCE.md)
 
 新版保留原影子命令，另提供 `python3 -m shadow_review.service`。默认不写 Gerrit。完整包包含源码，文档包只用于内网增量开发。下文是 0.1 影子版的历史说明，仅适用于旧命令和当时的验收范围。
 

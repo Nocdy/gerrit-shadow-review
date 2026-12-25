@@ -1,0 +1,17 @@
+生成唯一的 JSON 小补丁，把 pyproject.toml 的 0.2.0 版本改为 0.3.0。只改版本号。只输出数组。
+
+
+--- pyproject.toml ---
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gerrit-shadow-review"
+version = "0.2.0"
+description = "Gerrit shadow and gated code review service"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["shadow_review*"]

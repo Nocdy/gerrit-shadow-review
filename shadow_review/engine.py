@@ -77,6 +77,8 @@ def process(cfg, db, client, change, api_key=None):
     now = time.time()
     if now >= checks["deadline"]:
         result = analysis.fallback(eff, snap, checks, "deadline")
+        for f in result.get("findings", []):
+            f.pop("quote", None)
         job["result"] = result
         if eff.get("mode") == "shadow":
             job["state"] = "SHADOW_DONE"

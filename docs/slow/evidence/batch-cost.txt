@@ -1,0 +1,8 @@
+three-small standard calls 6 verdict PASS elapsed_ms 640
+three-small slow calls 2 verdict PASS elapsed_ms 224
+six-small standard calls 10 verdict ESCALATE elapsed_ms 1060
+six-small slow calls 4 verdict PASS elapsed_ms 425
+controller standard calls 5 verdict PASS elapsed_ms 516
+controller slow calls 2 verdict PASS elapsed_ms 211
+local-SQL standard calls 3 verdict HOLD elapsed_ms 315
+local-SQL slow calls 0 verdict HOLD elapsed_ms 0

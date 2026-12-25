@@ -1,0 +1,162 @@
+test_action_stale_version_409 (test_console.TestConsole.test_action_stale_version_409) ... ok
+test_action_viewer_403_admin_200 (test_console.TestConsole.test_action_viewer_403_admin_200) ... ok
+test_overview_no_token_401 (test_console.TestConsole.test_overview_no_token_401) ... ok
+test_policy_viewer_put_403_admin_cannot_exceed (test_console.TestConsole.test_policy_viewer_put_403_admin_cannot_exceed) ... ok
+test_review_blind_with_viewer (test_console.TestConsole.test_review_blind_with_viewer) ... ok
+test_429_rate_limit_retry_independent_only (test_efficient_review.TestAnalysis.test_429_rate_limit_retry_independent_only)
+429 on first main passes but independent raises GatewayError; re-entry calls only independent. ... ok
+test_corrupted_checks_batches_or_calls_escalate (test_efficient_review.TestAnalysis.test_corrupted_checks_batches_or_calls_escalate)
+Corrupting checks['batches']['0:main'] or tampering calls should escalate to manual. ... ok
+test_dangerous_sql_local_hold_zero_calls (test_efficient_review.TestAnalysis.test_dangerous_sql_local_hold_zero_calls)
+Dangerous SQL 'DELETE FROM users;' with risk_patterns=['*.sql'] triggers local HOLD, zero calls. ... ok
+test_deadline_already_passed (test_efficient_review.TestAnalysis.test_deadline_already_passed)
+If deadline has already passed, no review should proceed. ... ok
+test_finding_severity_preserved_and_divergence_reported (test_efficient_review.TestAnalysis.test_finding_severity_preserved_and_divergence_reported)
+Findings with P3 from main and P0 from independent preserve highest severity and divergence. ... ok
+test_full_cache_zero_calls (test_efficient_review.TestAnalysis.test_full_cache_zero_calls)
+When cache is complete for current revision, zero calls are made. ... ok
+test_high_risk_findings_all_dicts_and_sql_local_block_and_high_risk_code_handled (test_efficient_review.TestAnalysis.test_high_risk_findings_all_dicts_and_sql_local_block_and_high_risk_code_handled)
+High-risk label hit: findings are all dicts; SQL local block and high-risk normal code handled safely in assess and fallback. ... ok
+test_max_calls_1_cannot_pass (test_efficient_review.TestAnalysis.test_max_calls_1_cannot_pass)
+max_calls=1 is insufficient for two-role review; must not PASS. ... ok
+test_max_calls_2_exhausted_then_reassess_zero_calls_pass (test_efficient_review.TestAnalysis.test_max_calls_2_exhausted_then_reassess_zero_calls_pass)
+After max_calls=2 is exhausted, re-assessing same checkpoint makes zero calls and still PASSes. ... ok
+test_max_tokens_30_cannot_make_any_request (test_efficient_review.TestAnalysis.test_max_tokens_30_cannot_make_any_request)
+max_tokens=30 is too small; no requests should be made. ... ok
+test_missing_findings_or_complete_false_no_pass (test_efficient_review.TestAnalysis.test_missing_findings_or_complete_false_no_pass)
+Model response missing findings or with complete=False must not PASS. ... ok
+test_mixed_xml_and_single_file_exceed_limit_escalate_zero_calls (test_efficient_review.TestAnalysis.test_mixed_xml_and_single_file_exceed_limit_escalate_zero_calls)
+Mixed XML content and single file exceeding limit triggers ESCALATE with zero calls. ... ok
+test_revision_switch_invalidates_cache (test_efficient_review.TestAnalysis.test_revision_switch_invalidates_cache)
+Switching revision_sha must not reuse cached results. ... ok
+test_single_controller_with_transaction_permission_db_two_calls (test_efficient_review.TestAnalysis.test_single_controller_with_transaction_permission_db_two_calls)
+Single Controller with transaction/permission/db annotations needs only 2 calls. ... ok
+test_six_files_exactly_four_calls_pass (test_efficient_review.TestAnalysis.test_six_files_exactly_four_calls_pass)
+6 small files should require exactly 4 calls (2 rounds × 2 roles) and PASS. ... ok
+test_blank_evidence_raises_value_error (test_efficient_review.TestCompactValidate.test_blank_evidence_raises_value_error)
+Blank/empty evidence should raise ValueError. ... ok
+test_boolean_covered_id_raises_value_error (test_efficient_review.TestCompactValidate.test_boolean_covered_id_raises_value_error)
+Boolean value as covered ID should raise ValueError. ... ok
+test_duplicate_covered_id_raises_value_error (test_efficient_review.TestCompactValidate.test_duplicate_covered_id_raises_value_error)
+Duplicate covered IDs should raise ValueError. ... ok
+test_evidence_from_other_line_raises_value_error (test_efficient_review.TestCompactValidate.test_evidence_from_other_line_raises_value_error)
+Evidence text not matching the specified line should raise ValueError. ... ok
+test_missing_file_raises_value_error (test_efficient_review.TestCompactValidate.test_missing_file_raises_value_error)
+Report referencing a file not in snapshot should raise ValueError. ... ok
+test_valid_report_returns_normalized_finding (test_efficient_review.TestCompactValidate.test_valid_report_returns_normalized_finding)
+Valid raw report should return normalized finding successfully. ... ok
+test_wrong_line_number_raises_value_error (test_efficient_review.TestCompactValidate.test_wrong_line_number_raises_value_error)
+Wrong line number in report should raise ValueError. ... ok
+test_1_normal_green_path (test_full_path.TestFullPath.test_1_normal_green_path)
+Normal version green path: +2 vote, submit with correct SHA, MERGED state. ... ok
+test_2_blocked_scenarios (test_full_path.TestFullPath.test_2_blocked_scenarios)
+group=True, hidden>0, block=True, branch='main' should never approve or submit. ... ok
+test_3_advance_on_vote (test_full_path.TestFullPath.test_3_advance_on_vote)
+advance_on_vote=True: after +2, SHA changes, should never submit. ... ok
+test_4_exempt_ids (test_full_path.TestFullPath.test_4_exempt_ids)
+exempt_ids=[19] with voted=True: zero model, zero vote, single submit, verdict=None. ... ok
+test_5_429_rate_limit (test_full_path.TestFullPath.test_5_429_rate_limit)
+429 response: WAITING_MODEL state, restart doesn't increase model count. ... ok
+test_6_shadow_mode_and_sql (test_full_path.TestFullPath.test_6_shadow_mode_and_sql)
+Shadow mode with SQL file: HOLD, no Gerrit writes. Live mode with SQL: unresolved comments. ... ok
+test_7_lost_submit_response (test_full_path.TestFullPath.test_7_lost_submit_response)
+Lost submit response: restart doesn't duplicate submit. ... ok
+test_8_submit_after_vote_false (test_full_path.TestFullPath.test_8_submit_after_vote_false)
+submit_after_vote=False: only vote, no submit. ... ok
+test_auth_failures (test_gateway_auth.TestGatewayAuth.test_auth_failures) ... ok
+test_env_priority_and_auth (test_gateway_auth.TestGatewayAuth.test_env_priority_and_auth) ... ok
+test_rate_limit (test_gateway_auth.TestGatewayAuth.test_rate_limit) ... ok
+test_changes_returns_list (test_gerrit.TestGerrit.test_changes_returns_list) ... ok
+test_live_writeback_no_auto_merge_rejects_vote (test_gerrit.TestGerrit.test_live_writeback_no_auto_merge_rejects_vote) ... ok
+test_rejects_float_score (test_gerrit.TestGerrit.test_rejects_float_score) ... ok
+test_rejects_negative_vote (test_gerrit.TestGerrit.test_rejects_negative_vote) ... ok
+test_rejects_non_revision_url (test_gerrit.TestGerrit.test_rejects_non_revision_url) ... ok
+test_rejects_verified_label (test_gerrit.TestGerrit.test_rejects_verified_label) ... ok
+test_rejects_vote_in_comments (test_gerrit.TestGerrit.test_rejects_vote_in_comments) ... ok
+test_shadow_mode_rejects_post (test_gerrit.TestGerrit.test_shadow_mode_rejects_post) ... ok
+test_snapshot_blocked (test_gerrit.TestGerrit.test_snapshot_blocked) ... ok
+test_snapshot_blocked_by_block (test_gerrit.TestGerrit.test_snapshot_blocked_by_block) ... ok
+test_snapshot_fields (test_gerrit.TestGerrit.test_snapshot_fields) ... ok
+test_snapshot_not_independent (test_gerrit.TestGerrit.test_snapshot_not_independent) ... ok
+test_uploader_not_service_account (test_gerrit.TestGerrit.test_uploader_not_service_account) ... ok
+test_abandoned_closed (test_ledger.TL.test_abandoned_closed) ... ok
+test_cas_old_version (test_ledger.TL.test_cas_old_version) ... ok
+test_configure_version_guard (test_ledger.TL.test_configure_version_guard) ... ok
+test_conflict_request_id (test_ledger.TL.test_conflict_request_id) ... ok
+test_cooldown_persist (test_ledger.TL.test_cooldown_persist) ... ok
+test_dedup_request (test_ledger.TL.test_dedup_request) ... ok
+test_events (test_ledger.TL.test_events) ... ok
+test_human_lock (test_ledger.TL.test_human_lock) ... ok
+test_intent_different_keys (test_ledger.TL.test_intent_different_keys) ... ok
+test_intent_unique (test_ledger.TL.test_intent_unique) ... ok
+test_late_patch_rejected (test_ledger.TL.test_late_patch_rejected) ... ok
+test_list_jobs (test_ledger.TL.test_list_jobs) ... ok
+test_old_job_save_rejected (test_ledger.TL.test_old_job_save_rejected) ... ok
+test_policy_version (test_ledger.TL.test_policy_version) ... ok
+test_ready_restarts (test_ledger.TL.test_ready_restarts) ... ok
+test_receipt_persist (test_ledger.TL.test_receipt_persist) ... ok
+test_release_new_generation (test_ledger.TL.test_release_new_generation) ... ok
+test_retry_no_release (test_ledger.TL.test_retry_no_release) ... ok
+test_save_and_restart (test_ledger.TL.test_save_and_restart) ... ok
+test_stable_id_version (test_ledger.TL.test_stable_id_version) ... ok
+test_superseded_on_new_patchset (test_ledger.TL.test_superseded_on_new_patchset) ... ok
+test_takeover (test_ledger.TL.test_takeover) ... ok
+test_takeover_exempt (test_ledger.TL.test_takeover_exempt) ... ok
+test_unknown_no_reexecute (test_ledger.TL.test_unknown_no_reexecute) ... ok
+test_wip_paused (test_ledger.TL.test_wip_paused) ... ok
+test_finish_reason_length (test_model_policy.TestModelPolicy.test_finish_reason_length) ... ok
+test_local_replay_rejects_duplicate_keys (test_model_policy.TestModelPolicy.test_local_replay_rejects_duplicate_keys) ... ok
+test_redirect_rejected_before_target (test_model_policy.TestModelPolicy.test_redirect_rejected_before_target) ... ok
+test_success_single_call (test_model_policy.TestModelPolicy.test_success_single_call) ... ok
+test_tool_calls_raises_value_error (test_model_policy.TestModelPolicy.test_tool_calls_raises_value_error) ... ok
+test_ci_validation (test_open_review.TestOpenReview.test_ci_validation) ... ok
+test_sql_delete_all_detection (test_open_review.TestOpenReview.test_sql_delete_all_detection) ... ok
+test_tech_review_validation (test_open_review.TestOpenReview.test_tech_review_validation) ... ok
+test_verdict_priority_and_combinations (test_open_review.TestOpenReview.test_verdict_priority_and_combinations) ... ok
+test_exemption_then_standard_escalation (test_recovery.TestRecovery.test_exemption_then_standard_escalation) ... ok
+test_pending_recovery_after_restart (test_recovery.TestRecovery.test_pending_recovery_after_restart) ... ok
+test_scenario_1_default_values (test_review_profiles.TestReviewProfiles.test_scenario_1_default_values)
+Scenario 1: No extra fields should trigger default profile values. ... ok
+test_scenario_2_slow_profile_defaults (test_review_profiles.TestReviewProfiles.test_scenario_2_slow_profile_defaults)
+Scenario 2: Specifying 'slow' profile should apply specific defaults. ... ok
+test_scenario_3_explicit_overrides (test_review_profiles.TestReviewProfiles.test_scenario_3_explicit_overrides)
+Scenario 3: Explicitly defined fields should override profile defaults. ... ok
+test_scenario_4_validation_errors (test_review_profiles.TestReviewProfiles.test_scenario_4_validation_errors)
+Scenario 4: Invalid fields and values must raise ValueError. ... ok
+test_ci_evidence_missing_then_restored (test_safety.TestSafety.test_ci_evidence_missing_then_restored) ... ok
+test_ci_tampered_base_sha (test_safety.TestSafety.test_ci_tampered_base_sha) ... ok
+test_ci_tampered_unit_skipped (test_safety.TestSafety.test_ci_tampered_unit_skipped) ... ok
+test_dangerous_sql_hold_no_submit (test_safety.TestSafety.test_dangerous_sql_hold_no_submit) ... ok
+test_gerrit_auto_merge_single_vote (test_safety.TestSafety.test_gerrit_auto_merge_single_vote) ... ok
+test_ledger_configure_blocks_submit (test_safety.TestSafety.test_ledger_configure_blocks_submit) ... ok
+test_model_429_human_review (test_safety.TestSafety.test_model_429_human_review) ... ok
+test_api_key_arg (test_service.TestService.test_api_key_arg) ... ok
+test_api_key_file (test_service.TestService.test_api_key_file) ... ok
+test_env_api_key (test_service.TestService.test_env_api_key) ... ok
+test_reject_api_key_in_config (test_service.TestService.test_reject_api_key_in_config) ... ok
+test_reject_multiline_key_file (test_service.TestService.test_reject_multiline_key_file) ... ok
+test_dedup_and_reject (test_shadow_cli.TestShadowCLI.test_dedup_and_reject) ... ok
+test_exempt_missing_replay (test_shadow_cli.TestShadowCLI.test_exempt_missing_replay) ... ok
+test_no_exempt_other_repo (test_shadow_cli.TestShadowCLI.test_no_exempt_other_repo) ... ok
+test_normal_flow (test_shadow_cli.TestShadowCLI.test_normal_flow) ... ok
+test_old_ci_blocks_submit (test_shadow_cli.TestShadowCLI.test_old_ci_blocks_submit) ... ok
+test_1_legal_report_live_merged (test_slow_path.TestSlowPath.test_1_legal_report_live_merged) ... ok
+test_2_incomplete_report_no_vote (test_slow_path.TestSlowPath.test_2_incomplete_report_no_vote) ... ok
+test_3_sql_risk_hold (test_slow_path.TestSlowPath.test_3_sql_risk_hold) ... ok
+test_4_shadow_java_npe_escalate (test_slow_path.TestSlowPath.test_4_shadow_java_npe_escalate) ... ok
+test_5_extra_members_no_vote (test_slow_path.TestSlowPath.test_5_extra_members_no_vote) ... ok
+test_gateway_error_kinds (test_slow_transport.TestSlowTransport.test_gateway_error_kinds) ... ok
+test_json_success (test_slow_transport.TestSlowTransport.test_json_success) ... ok
+test_read_stream_large_event (test_slow_transport.TestSlowTransport.test_read_stream_large_event) ... ok
+test_read_stream_limit_exceeded (test_slow_transport.TestSlowTransport.test_read_stream_limit_exceeded) ... ok
+test_request_fields_and_auth (test_slow_transport.TestSlowTransport.test_request_fields_and_auth) ... ok
+test_stream_success (test_slow_transport.TestSlowTransport.test_stream_success) ... ok
+test_incomplete_diff_raises (test_source.TestGerritWire.test_incomplete_diff_raises) ... ok
+test_load_fixture (test_source.TestGerritWire.test_load_fixture) ... ok
+test_load_gerrit (test_source.TestGerritWire.test_load_gerrit) ... ok
+test_short_sha_rejected (test_source.TestGerritWire.test_short_sha_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 123 tests in 14.491s
+
+OK

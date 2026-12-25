@@ -295,7 +295,7 @@ function pageDetail(el,id){
           var ul=h("ul",{style:"margin-top:6px;padding-left:18px"});
           res.findings.forEach(function(f){
             if(typeof f==="string"){ul.appendChild(h("li",{},f))}
-            else{var txt=(f.path||"")+(f.line!=null?":"+f.line:"")+(f.severity?" ["+f.severity+"]":"");ul.appendChild(h("li",{},txt||"暂无数据"))}
+            else{var txt=(f.path||"")+(f.line!=null?":"+f.line:"")+(f.severity?" ["+f.severity+"]":"");if(f.kind)txt+=(txt?" ":"")+"{"+f.kind+"}";if(f.explanation)txt+=(txt?" — ":"")+f.explanation;if(f.suggestion)txt+=(txt?" | 建议: ":"建议: ")+f.suggestion;ul.appendChild(h("li",{},txt||"暂无数据"))}
           });
           fl.appendChild(ul);detailB.appendChild(fl);
         }
